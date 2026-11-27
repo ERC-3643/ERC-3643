@@ -1,5 +1,9 @@
 node_modules/
 
+# Foundry
+dependencies/
+out/
+
 # Artifacts
 build/
 bin/
