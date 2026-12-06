@@ -258,4 +258,54 @@ contract TokenRecoveryTest is TokenTestBase {
         assertTrue(identityRegistry.contains(another));
     }
 
+    /// @notice Should revert when new wallet is already registered under a different identity
+    function test_recoveryAddress_RevertWhen_NewWalletRegisteredToDifferentIdentity() public {
+        vm.prank(tokenAgent);
+        identityRegistry.registerIdentity(alice, aliceIdentity, 42);
+
+        vm.prank(tokenAgent);
+        vm.expectRevert(RecoveryNotPossible.selector);
+        token.recoveryAddress(bob, alice, address(bobIdentity));
+    }
+
+    /// @notice Should revert when new wallet is not registered and _investorOnchainID differs from lost wallet identity
+    function test_recoveryAddress_RevertWhen_LostWalletOnchainIDMismatch() public {
+        vm.prank(tokenAgent);
+        vm.expectRevert(RecoveryNotPossible.selector);
+        token.recoveryAddress(bob, another, address(aliceIdentity));
+    }
+
+    /// @notice Should revert when only new wallet is in registry and _investorOnchainID differs from its identity
+    function test_recoveryAddress_RevertWhen_OnlyNewWalletInRegistryWithMismatchedOnchainID() public {
+        vm.prank(tokenAgent);
+        identityRegistry.deleteIdentity(bob);
+        vm.prank(tokenAgent);
+        identityRegistry.registerIdentity(another, bobIdentity, 1);
+
+        vm.prank(tokenAgent);
+        vm.expectRevert(RecoveryNotPossible.selector);
+        token.recoveryAddress(bob, another, address(aliceIdentity));
+    }
+
+    /// @notice Should invoke compliance transferred hook during recovery
+    function test_recoveryAddress_CallsComplianceTransferredHook() public {
+        address complianceAddr = address(token.compliance());
+        vm.expectCall(
+            complianceAddr,
+            abi.encodeWithSignature("transferred(address,address,uint256)", bob, another, 500)
+        );
+
+        vm.prank(tokenAgent);
+        token.recoveryAddress(bob, another, address(bobIdentity));
+    }
+
+    /// @notice Fuzz: should always revert when _investorOnchainID does not match lost wallet identity
+    function testFuzz_recoveryAddress_RevertWhen_MismatchedOnchainID(address _wrongIdentity) public {
+        vm.assume(_wrongIdentity != address(bobIdentity));
+
+        vm.prank(tokenAgent);
+        vm.expectRevert(RecoveryNotPossible.selector);
+        token.recoveryAddress(bob, another, _wrongIdentity);
+    }
+
 }

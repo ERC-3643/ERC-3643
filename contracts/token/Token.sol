@@ -388,14 +388,39 @@ contract Token is IToken, AgentRoleUpgradeable, TokenStorage, IERC165, TokenPerm
     {
         require(!getAgentRestrictions(msg.sender).disableRecovery, AgentNotAuthorized(msg.sender, "recovery disabled"));
         require(balanceOf(_lostWallet) != 0, NoTokenToRecover());
-        require(
-            _tokenIdentityRegistry.contains(_lostWallet) || _tokenIdentityRegistry.contains(_newWallet),
-            RecoveryNotPossible()
-        );
+        bool lostRegistered = _tokenIdentityRegistry.contains(_lostWallet);
+        bool newRegistered = _tokenIdentityRegistry.contains(_newWallet);
+        require(lostRegistered || newRegistered, RecoveryNotPossible());
+
+        if (lostRegistered && newRegistered) {
+            IIdentity lostIdentity = _tokenIdentityRegistry.identity(_lostWallet);
+            require(
+                _tokenIdentityRegistry.identity(_newWallet) == lostIdentity
+                    && address(lostIdentity) == _investorOnchainID,
+                RecoveryNotPossible()
+            );
+        } else if (lostRegistered) {
+            require(
+                address(_tokenIdentityRegistry.identity(_lostWallet)) == _investorOnchainID,
+                RecoveryNotPossible()
+            );
+            _tokenIdentityRegistry.registerIdentity(
+                _newWallet, IIdentity(_investorOnchainID), _tokenIdentityRegistry.investorCountry(_lostWallet)
+            );
+        } else {
+            require(
+                address(_tokenIdentityRegistry.identity(_newWallet)) == _investorOnchainID,
+                RecoveryNotPossible()
+            );
+        }
+
+        require(_tokenIdentityRegistry.isVerified(_newWallet), RecoveryNotPossible());
+
         uint256 investorTokens = balanceOf(_lostWallet);
         uint256 frozenTokens = _frozenTokens[_lostWallet];
         bool addressFreeze = _frozen[_lostWallet];
         _transfer(_lostWallet, _newWallet, investorTokens);
+        _tokenCompliance.transferred(_lostWallet, _newWallet, investorTokens);
         if (frozenTokens > 0) {
             _frozenTokens[_lostWallet] = 0;
             emit TokensUnfrozen(_lostWallet, frozenTokens);
@@ -410,12 +435,7 @@ contract Token is IToken, AgentRoleUpgradeable, TokenStorage, IERC165, TokenPerm
                 emit AddressFrozen(_newWallet, true, address(this));
             }
         }
-        if (_tokenIdentityRegistry.contains(_lostWallet)) {
-            if (!_tokenIdentityRegistry.contains(_newWallet)) {
-                _tokenIdentityRegistry.registerIdentity(
-                    _newWallet, IIdentity(_investorOnchainID), _tokenIdentityRegistry.investorCountry(_lostWallet)
-                );
-            }
+        if (lostRegistered) {
             _tokenIdentityRegistry.deleteIdentity(_lostWallet);
         }
         emit RecoverySuccess(_lostWallet, _newWallet, _investorOnchainID);
