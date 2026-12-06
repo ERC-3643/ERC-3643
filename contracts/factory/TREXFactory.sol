@@ -342,6 +342,21 @@ contract TREXFactory is ITREXFactory, Ownable {
             _onchainId
         );
         bytes memory bytecode = abi.encodePacked(_code, _constructData);
+        address predictedToken = address(
+            uint160(
+                uint256(
+                    keccak256(
+                        abi.encodePacked(
+                            bytes1(0xff),
+                            address(this),
+                            keccak256(abi.encodePacked(_salt)),
+                            keccak256(bytecode)
+                        )
+                    )
+                )
+            )
+        );
+        IModularCompliance(_compliance).bindToken(predictedToken);
         return _deploy(_salt, bytecode);
     }
 }

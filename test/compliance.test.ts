@@ -58,6 +58,7 @@ describe('ModularCompliance', () => {
           await compliance.bindToken(token.address);
 
           const newCompliance = await ethers.deployContract('ModularCompliance');
+          await newCompliance.init();
 
           const tx = await token.setCompliance(newCompliance.address);
           await expect(tx).to.emit(token, 'ComplianceAdded').withArgs(newCompliance.address);
@@ -78,6 +79,46 @@ describe('ModularCompliance', () => {
 
           await expect(compliance.bindToken(ethers.constants.AddressZero)).to.be.revertedWith('invalid argument - zero address');
         });
+      });
+    });
+
+    describe('when compliance is unbound', () => {
+      it('should revert when an arbitrary EOA tries to bind itself', async () => {
+        const {
+          accounts: { deployer, anotherWallet },
+          suite: { token },
+        } = await loadFixture(deployFullSuiteFixture);
+
+        const compliance = await ethers.deployContract('ModularCompliance', deployer);
+        await compliance.init();
+
+        await expect(compliance.connect(anotherWallet).bindToken(anotherWallet.address)).to.be.revertedWith(
+          'only owner or token can call',
+        );
+        await expect(token.connect(deployer).setCompliance(compliance.address)).to.emit(compliance, 'TokenBound').withArgs(token.address);
+      });
+
+      it('should revert when a contract with a different owner tries to bind itself', async () => {
+        const {
+          accounts: { deployer, anotherWallet },
+        } = await loadFixture(deployFullSuiteFixture);
+
+        const compliance = await ethers.deployContract('ModularCompliance', deployer);
+        await compliance.init();
+
+        const otherCompliance = await ethers.deployContract('ModularCompliance', anotherWallet);
+        await otherCompliance.init();
+
+        // Impersonate a contract owned by anotherWallet trying to bind itself
+        await ethers.provider.send('hardhat_impersonateAccount', [otherCompliance.address]);
+        await ethers.provider.send('hardhat_setBalance', [otherCompliance.address, '0x1000000000000000000']);
+        const otherSigner = await ethers.getSigner(otherCompliance.address);
+
+        await expect(compliance.connect(otherSigner).bindToken(otherCompliance.address)).to.be.revertedWith(
+          'only owner or token can call',
+        );
+
+        await ethers.provider.send('hardhat_stopImpersonatingAccount', [otherCompliance.address]);
       });
     });
   });

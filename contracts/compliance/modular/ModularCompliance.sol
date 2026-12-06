@@ -89,11 +89,25 @@ contract ModularCompliance is IModularCompliance, OwnableUpgradeable, MCStorage 
      *  @dev See {IModularCompliance-bindToken}.
      */
     function bindToken(address _token) external override {
-        require(owner() == msg.sender || (_tokenBound == address(0) && msg.sender == _token),
-        "only owner or token can call");
+        if (_tokenBound == _token && msg.sender == _token) {
+            return;
+        }
+        require(
+            owner() == msg.sender
+                || (_tokenBound == address(0) && msg.sender == _token && _hasSameOwner(_token)),
+            "only owner or token can call"
+        );
         require(_token != address(0), "invalid argument - zero address");
         _tokenBound = _token;
         emit TokenBound(_token);
+    }
+
+    function _hasSameOwner(address _token) private view returns (bool) {
+        if (_token.code.length == 0) {
+            return false;
+        }
+        (bool ok, bytes memory data) = _token.staticcall(abi.encodeWithSignature("owner()"));
+        return ok && data.length == 32 && abi.decode(data, (address)) == owner();
     }
 
     /**
