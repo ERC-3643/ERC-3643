@@ -8,18 +8,21 @@
     "test": "test"
   },
   "files": [
-    "artifacts",
     "contracts",
+    "out",
     "index.js",
     "index.d.ts",
-    "!contract/_testContracts",
-    "!artifacts/contracts/_testContracts",
-    "!contract/Migrations.sol",
-    "!artifacts/contracts/Migrations.sol",
-    "!artifacts/build-info"
+    "!out/build-info",
+    "!out/ClaimIssuerTrick.sol",
+    "!out/LegacyIA.sol",
+    "!out/LegacyProxy.sol",
+    "!out/LegacyToken_3_5_2.sol",
+    "!out/MockContract.sol",
+    "!out/OIDImports.sol",
+    "!out/TestERC20.sol"
   ],
   "scripts": {
-    "build": "hardhat compile",
+    "build": "forge build",
     "flatten": "node scripts/flatten.js",
     "coverage": "hardhat coverage",
     "test": "hardhat test",
