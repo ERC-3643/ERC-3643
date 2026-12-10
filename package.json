@@ -22,7 +22,7 @@
     "!out/TestERC20.sol"
   ],
   "scripts": {
-    "prepare": "husky install",
+    "prepare": "husky || true && forge soldeer install",
     "build": "forge build",
     "format": "forge fmt --check",
     "format:fix": "forge fmt",
@@ -44,7 +44,7 @@
   },
   "homepage": "https://github.com/ERC-3643/erc-3643#README",
   "devDependencies": {
-    "@commitlint/cli": "^17.6.1",
-    "husky": "^8.0.3"
+    "@commitlint/cli": "^19.5.0",
+    "husky": "^9.1.6"
   }
 }
