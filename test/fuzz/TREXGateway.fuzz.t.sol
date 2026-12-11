@@ -44,90 +44,78 @@ import { ITREXFactory } from "contracts/factory/ITREXFactory.sol";
 import {
     BatchMaxLengthExceeded,
     DiscountOutOfRange,
-    PublicCannotDeployOnBehalf,
-    TREXGateway
+    PublicCannotDeployOnBehalf
 } from "contracts/factory/TREXGateway.sol";
 import { Token } from "contracts/token/Token.sol";
 
-import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
+import { TREXGatewayTestBase } from "test/integration/helpers/TREXGatewayTestBase.sol";
 
-/// @title TREXGateway property fuzzing
-/// @notice The fee arithmetic, the batch limits and the deployment rules of the gateway, over any amount, discount and
-///         token owner.
-contract TREXGatewayFuzzTest is TREXSuiteTest {
+/// @title TREXGatewayFuzzTest
+/// @notice Checks the fee arithmetic, the batch limits and the deployment rules of the gateway, for any amount,
+///  discount and token owner.
+/// @dev Each test takes random inputs from Forge and runs 2,000 times; `bound` maps a random input into the range the
+///  property needs. Starts from {TREXGatewayTestBase}, with public deployments on: anyone may deploy a suite for
+///  itself.
+contract TREXGatewayFuzzTest is TREXGatewayTestBase {
 
-    uint16 internal constant FULL_DISCOUNT = 10_000; // 100%, in basis points
-
-    /// @dev Public deployments enabled, owned by `deployer`, owner of the suite's factory.
-    TREXGateway internal gateway;
+    /// @dev Upper bound of the fuzzed fees paid in a real fee token: large enough for any real fee.
+    uint256 internal constant MAX_FEE = 1e30;
 
     function setUp() public override {
         super.setUp();
-        vm.startPrank(deployer);
-        gateway = new TREXGateway(address(trexFactory), true);
-        trexFactory.transferOwnership(address(gateway));
-        vm.stopPrank();
+        _allowPublicDeployments();
     }
 
     // ----- Fees -----
 
     function testFuzz_calculateFee_AppliesTheDiscountInBasisPoints(uint256 _fee, uint16 _discount) public {
-        _fee = bound(_fee, 0, type(uint256).max / FULL_DISCOUNT);
-        _discount = uint16(bound(_discount, 0, FULL_DISCOUNT));
+        uint256 fee = bound(_fee, 0, type(uint256).max / FULL_DISCOUNT);
+        uint16 discount = uint16(bound(_discount, 0, FULL_DISCOUNT));
         vm.startPrank(deployer);
-        gateway.setDeploymentFee(_fee, address(token), deployer);
-        gateway.applyFeeDiscount(bobWallet, _discount);
+        gateway.setDeploymentFee(fee, address(token), deployer);
+        gateway.applyFeeDiscount(bobWallet, discount);
         vm.stopPrank();
 
-        uint256 fee = gateway.calculateFee(bobWallet);
+        uint256 discountedFee = gateway.calculateFee(bobWallet);
 
-        assertEq(fee, _fee - (_fee * _discount) / FULL_DISCOUNT, "discounted fee");
-        assertLe(fee, _fee, "a discount never raises the fee");
-        assertEq(gateway.calculateFee(aliceWallet), _fee, "no discount, full fee");
-    }
-
-    function testFuzz_applyFeeDiscount_RevertWhen_TheDiscountIsAboveOneHundredPercent(uint16 _discount) public {
-        _discount = uint16(bound(_discount, FULL_DISCOUNT + 1, type(uint16).max));
-
-        vm.prank(deployer);
-        vm.expectRevert(DiscountOutOfRange.selector);
-        gateway.applyFeeDiscount(bobWallet, _discount);
+        uint256 discountAmount = (fee * discount) / FULL_DISCOUNT;
+        assertEq(discountedFee, fee - discountAmount, "discounted fee");
+        assertLe(discountedFee, fee, "a discount never raises the fee");
+        assertEq(gateway.calculateFee(aliceWallet), fee, "no discount, full fee");
     }
 
     /// @dev The requester pays exactly `calculateFee` to the collector, and nothing at all with a full discount.
     function testFuzz_deployTREXSuite_ChargesExactlyTheDiscountedFee(uint256 _fee, uint16 _discount) public {
-        _fee = bound(_fee, 0, 1e30);
-        _discount = uint16(bound(_discount, 0, FULL_DISCOUNT));
+        uint256 fee = bound(_fee, 0, MAX_FEE);
+        uint16 discount = uint16(bound(_discount, 0, FULL_DISCOUNT));
         address collector = makeAddr("feeCollector");
         vm.startPrank(deployer);
         TestERC20 feeToken = new TestERC20("FeeToken", "FT");
-        feeToken.mint(anotherWallet, _fee);
-        gateway.setDeploymentFee(_fee, address(feeToken), collector);
+        feeToken.mint(requester, fee);
+        gateway.setDeploymentFee(fee, address(feeToken), collector);
         gateway.enableDeploymentFee(true);
-        gateway.applyFeeDiscount(anotherWallet, _discount);
+        gateway.applyFeeDiscount(requester, discount);
         vm.stopPrank();
-        uint256 expectedFee = gateway.calculateFee(anotherWallet);
-        vm.prank(anotherWallet);
-        feeToken.approve(address(gateway), _fee);
+        uint256 expectedFee = gateway.calculateFee(requester);
+        vm.prank(requester);
+        feeToken.approve(address(gateway), fee);
 
-        vm.prank(anotherWallet);
-        gateway.deployTREXSuite(_tokenDetails(anotherWallet, "Token name", "SYM"), _noClaims());
+        vm.prank(requester);
+        gateway.deployTREXSuite(_tokenDetails(requester, "Token name", "SYM"), _noClaims());
 
         assertEq(feeToken.balanceOf(collector), expectedFee, "collected fee");
-        assertEq(feeToken.balanceOf(anotherWallet), _fee - expectedFee, "requester balance");
+        assertEq(feeToken.balanceOf(requester), fee - expectedFee, "requester balance");
+    }
+
+    function testFuzz_applyFeeDiscount_RevertWhen_TheDiscountIsAboveOneHundredPercent(uint16 _discount) public {
+        uint16 discount = uint16(bound(_discount, FULL_DISCOUNT + 1, type(uint16).max));
+
+        vm.prank(deployer);
+        vm.expectRevert(DiscountOutOfRange.selector);
+        gateway.applyFeeDiscount(bobWallet, discount);
     }
 
     // ----- Deployment rules -----
-
-    function testFuzz_deployTREXSuite_RevertWhen_APublicRequesterDeploysForSomeoneElse(address _owner) public {
-        vm.assume(_owner != anotherWallet);
-        ITREXFactory.TokenDetails memory tokenDetails = _tokenDetails(_owner, "Token name", "SYM");
-        ITREXFactory.ClaimDetails memory claimDetails = _noClaims();
-
-        vm.prank(anotherWallet);
-        vm.expectRevert(PublicCannotDeployOnBehalf.selector);
-        gateway.deployTREXSuite(tokenDetails, claimDetails);
-    }
 
     /// @dev Whoever deploys for themselves owns the suite and becomes the registered owner of its fresh IRS.
     function testFuzz_deployTREXSuite_GivesTheSuiteAndItsIRSToTheRequester(address _requester, string memory _name)
@@ -139,41 +127,52 @@ contract TREXGatewayFuzzTest is TREXSuiteTest {
         vm.prank(_requester);
         gateway.deployTREXSuite(_tokenDetails(_requester, _name, "SYM"), _noClaims());
 
+        // The gateway uses the owner's address, in lowercase hexadecimal, followed by the name as the factory salt.
         string memory salt = string.concat(vm.toLowercase(vm.toString(_requester)), _name);
         Token deployedToken = Token(trexFactory.getToken(salt));
-        address irs = address(deployedToken.identityRegistry().identityStorage());
+        address newStorage = address(deployedToken.identityRegistry().identityStorage());
         assertEq(deployedToken.owner(), _requester, "token owner");
-        assertEq(gateway.getIRSOwner(irs), _requester, "IRS owner");
-        assertTrue(gateway.isIRSUsageAuthorized(irs, _requester), "the requester may reuse the IRS");
+        assertEq(gateway.getIRSOwner(newStorage), _requester, "IRS owner of the new storage");
+        assertTrue(gateway.isIRSUsageAuthorized(newStorage, _requester), "the requester may reuse the storage");
+    }
+
+    function testFuzz_deployTREXSuite_RevertWhen_APublicRequesterDeploysForSomeoneElse(address _owner) public {
+        vm.assume(_owner != requester);
+        ITREXFactory.TokenDetails memory tokenDetails = _tokenDetails(_owner, "Token name", "SYM");
+        ITREXFactory.ClaimDetails memory claimDetails = _noClaims();
+
+        vm.prank(requester);
+        vm.expectRevert(PublicCannotDeployOnBehalf.selector);
+        gateway.deployTREXSuite(tokenDetails, claimDetails);
     }
 
     // ----- Batch limits -----
 
     function testFuzz_batchDeployTREXSuite_RevertWhen_MoreThanFiveSuites(uint256 _count) public {
-        _count = bound(_count, 6, 20);
-        ITREXFactory.TokenDetails[] memory tokenDetails = new ITREXFactory.TokenDetails[](_count);
-        ITREXFactory.ClaimDetails[] memory claimDetails = new ITREXFactory.ClaimDetails[](_count);
+        uint256 count = bound(_count, MAX_SUITES_PER_BATCH + 1, 20);
+        ITREXFactory.TokenDetails[] memory tokenDetails = new ITREXFactory.TokenDetails[](count);
+        ITREXFactory.ClaimDetails[] memory claimDetails = new ITREXFactory.ClaimDetails[](count);
 
-        vm.prank(anotherWallet);
-        vm.expectRevert(abi.encodeWithSelector(BatchMaxLengthExceeded.selector, 5));
+        vm.prank(requester);
+        vm.expectRevert(abi.encodeWithSelector(BatchMaxLengthExceeded.selector, MAX_SUITES_PER_BATCH));
         gateway.batchDeployTREXSuite(tokenDetails, claimDetails);
     }
 
     function testFuzz_batchAddDeployer_RevertWhen_MoreThanFiveHundredDeployers(uint256 _count) public {
-        _count = bound(_count, 501, 700);
-        address[] memory deployers = new address[](_count);
+        uint256 count = bound(_count, MAX_BATCH_LENGTH + 1, MAX_BATCH_LENGTH + 200);
+        address[] memory deployers = new address[](count);
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(BatchMaxLengthExceeded.selector, 500));
+        vm.expectRevert(abi.encodeWithSelector(BatchMaxLengthExceeded.selector, MAX_BATCH_LENGTH));
         gateway.batchAddDeployer(deployers);
     }
 
     function testFuzz_batchApplyFeeDiscount_RevertWhen_MoreThanFiveHundredEntries(uint256 _count) public {
-        _count = bound(_count, 501, 700);
+        uint256 count = bound(_count, MAX_BATCH_LENGTH + 1, MAX_BATCH_LENGTH + 200);
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(BatchMaxLengthExceeded.selector, 500));
-        gateway.batchApplyFeeDiscount(new address[](_count), new uint16[](_count));
+        vm.expectRevert(abi.encodeWithSelector(BatchMaxLengthExceeded.selector, MAX_BATCH_LENGTH));
+        gateway.batchApplyFeeDiscount(new address[](count), new uint16[](count));
     }
 
     // ----- Helpers -----
