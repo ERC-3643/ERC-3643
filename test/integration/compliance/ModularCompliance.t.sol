@@ -43,6 +43,7 @@ import { ModularCompliance } from "contracts/compliance/modular/ModularComplianc
 import { TestModule } from "contracts/compliance/modular/modules/TestModule.sol";
 
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
+import { NonPlugAndPlayModule } from "test/integration/mocks/NonPlugAndPlayModule.sol";
 
 contract ModularComplianceTest is TREXSuiteTest {
 
@@ -52,6 +53,7 @@ contract ModularComplianceTest is TREXSuiteTest {
     event ModuleAdded(address indexed _module);
     event ModuleRemoved(address indexed _module);
     event ComplianceAdded(address indexed _compliance);
+    event ModuleInteraction(address indexed target, bytes4 selector);
 
     /// @dev Any payload works: the calls under test revert on the caller or on the module before using it.
     bytes internal constant ARBITRARY_CALL_DATA = "arbitrary call data, 32 bytes!!!";
@@ -188,6 +190,26 @@ contract ModularComplianceTest is TREXSuiteTest {
         address[] memory modules = compliance.getModules();
         assertEq(modules.length, 1, "one module bound");
         assertEq(modules[0], address(module), "bound module");
+    }
+
+    function test_addModule_AddsAModuleThatAcceptsTheCompliance() public {
+        NonPlugAndPlayModule module = new NonPlugAndPlayModule(true);
+
+        vm.expectEmit(address(compliance));
+        emit ModuleAdded(address(module));
+        vm.prank(deployer);
+        compliance.addModule(address(module));
+
+        assertTrue(compliance.isModuleBound(address(module)), "module bound");
+        assertTrue(module.isComplianceBound(address(compliance)), "compliance bound on the module side");
+    }
+
+    function test_addModule_RevertWhen_AModuleThatIsNotPlugAndPlayRefusesTheCompliance() public {
+        NonPlugAndPlayModule module = new NonPlugAndPlayModule(false);
+
+        vm.prank(deployer);
+        vm.expectRevert(bytes("compliance is not suitable for binding to the module"));
+        compliance.addModule(address(module));
     }
 
     function test_addModule_RevertWhen_TwentyFiveModulesAreAlreadyBound() public {
@@ -353,6 +375,44 @@ contract ModularComplianceTest is TREXSuiteTest {
         vm.prank(deployer);
         vm.expectRevert(bytes("call only on bound module"));
         compliance.callModuleFunction(ARBITRARY_CALL_DATA, address(0));
+    }
+
+    function test_callModuleFunction_CallsTheModuleAsTheCompliance() public {
+        TestModule module = _deployTestModule();
+        bytes memory callData = abi.encodeCall(TestModule.blockModule, (true));
+        vm.startPrank(deployer);
+        compliance.addModule(address(module));
+
+        vm.expectEmit(address(compliance));
+        emit ModuleInteraction(address(module), TestModule.blockModule.selector);
+        compliance.callModuleFunction(callData, address(module));
+        vm.stopPrank();
+
+        assertFalse(module.moduleCheck(aliceWallet, bobWallet, 1, address(compliance)), "the module now blocks");
+    }
+
+    function test_callModuleFunction_RevertWhen_TheModuleCallReverts() public {
+        NonPlugAndPlayModule module = new NonPlugAndPlayModule(true);
+        bytes memory callData = abi.encodeCall(NonPlugAndPlayModule.setLimit, (address(complianceBeta), 1));
+        vm.prank(deployer);
+        compliance.addModule(address(module));
+
+        // The module refuses the call: the compliance passes the revert reason on unchanged.
+        vm.prank(deployer);
+        vm.expectRevert(bytes("compliance not bound"));
+        compliance.callModuleFunction(callData, address(module));
+    }
+
+    // ----- canTransfer -----
+
+    function test_canTransfer_ReturnsTrue_WhenNoModuleIsBound() public view {
+        assertTrue(compliance.canTransfer(aliceWallet, bobWallet, 1), "no module to block");
+    }
+
+    function test_canTransfer_ReturnsTrue_WhenEveryModuleAllows() public {
+        ModularCompliance walletBoundCompliance = _deployComplianceBoundToCharlieWallet();
+
+        assertTrue(walletBoundCompliance.canTransfer(aliceWallet, bobWallet, 1), "both modules allow");
     }
 
     // ----- Helpers -----
