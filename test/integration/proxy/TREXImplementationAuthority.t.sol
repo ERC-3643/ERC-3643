@@ -278,6 +278,53 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
         vm.stopPrank();
     }
 
+    function test_changeImplementationAuthority_MovesTheSuiteBackToTheReferenceContract() public {
+        _prepareSuiteForAuthorityChange();
+        vm.startPrank(deployer);
+        trexImplementationAuthority.changeImplementationAuthority(address(token), address(0));
+        TREXImplementationAuthority tokenAuthority =
+            TREXImplementationAuthority(IProxy(address(token)).getImplementationAuthority());
+
+        vm.expectEmit(address(tokenAuthority));
+        emit ImplementationAuthorityChanged(address(token), address(trexImplementationAuthority));
+        tokenAuthority.changeImplementationAuthority(address(token), address(trexImplementationAuthority));
+        vm.stopPrank();
+
+        assertEq(
+            IProxy(address(token)).getImplementationAuthority(),
+            address(trexImplementationAuthority),
+            "authority of the token"
+        );
+        assertEq(
+            IProxy(address(identityRegistryStorage)).getImplementationAuthority(),
+            address(trexImplementationAuthority),
+            "authority of the identity registry storage"
+        );
+    }
+
+    /// @dev The identity registry storage can be shared between tokens: once one token moved it, the authority change
+    ///  of another token leaves it where it is.
+    function test_changeImplementationAuthority_LeavesASharedStorageThatAlreadyMoved() public {
+        _prepareSuiteForAuthorityChange();
+        vm.prank(deployer);
+        trexImplementationAuthority.changeImplementationAuthority(address(token), address(0));
+        address tokenAuthority = IProxy(address(token)).getImplementationAuthority();
+
+        // Hand the storage back to the reference contract alone, as another token sharing it would have done.
+        vm.prank(tokenAuthority);
+        IProxy(address(identityRegistryStorage)).setImplementationAuthority(address(trexImplementationAuthority));
+
+        vm.prank(deployer);
+        TREXImplementationAuthority(tokenAuthority)
+            .changeImplementationAuthority(address(token), address(trexImplementationAuthority));
+
+        assertEq(
+            IProxy(address(token)).getImplementationAuthority(),
+            address(trexImplementationAuthority),
+            "authority of the token"
+        );
+    }
+
     // ----- IAFactory.deployIA -----
 
     function test_deployIA_RevertWhen_SenderIsNotTheReferenceContract() public {
