@@ -28,6 +28,7 @@
     "format:fix": "forge fmt",
     "lint": "forge lint",
     "test": "forge test --gas-report",
+    "test:core": "forge test --gas-report --no-match-path \"test/{fuzz,invariant}/**/*.sol\"",
     "coverage": "forge coverage --no-match-coverage \"(^test/|dependencies|_testContracts|compliance/legacy)\"",
     "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(^test/|dependencies|_testContracts|compliance/legacy)\" --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage && open coverage/report/index.html",
     "docs": "forge doc --out docgen",
