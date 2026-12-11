@@ -43,15 +43,22 @@ import { Test } from "@forge-std/Test.sol";
 
 import { AgentRoleMock } from "test/integration/mocks/AgentRoleMock.sol";
 
-/// @dev AgentRole, through AgentRoleMock, which adds an entry point guarded by `onlyAgent`.
+/// @title AgentRoleTest
+/// @notice Tests who may add and remove agents on AgentRole, and that `onlyAgent` lets only agents through.
+/// @dev AgentRole is abstract, so the tests run on AgentRoleMock, which adds `agentAction`, an entry point guarded by
+///  `onlyAgent`. At the start, `ownerWallet` owns the contract and there is no agent.
 contract AgentRoleTest is Test {
 
-    /// @dev Mirror AgentRole: solc 0.8.17 cannot emit an event through its contract name.
+    /// @dev Copies of the events of AgentRole that the tests expect. Solidity 0.8.17 cannot emit an event declared in
+    ///  another contract (`emit AgentRole.Event` needs 0.8.21), so `vm.expectEmit` is given these.
     event AgentAdded(address indexed _agent);
     event AgentRemoved(address indexed _agent);
 
+    /// @dev Deploys and owns the contract.
     address internal ownerWallet = makeAddr("ownerWallet");
+    /// @dev The wallet the tests make an agent.
     address internal aliceWallet = makeAddr("aliceWallet");
+    /// @dev A wallet that is neither the owner nor an agent.
     address internal bobWallet = makeAddr("bobWallet");
 
     AgentRoleMock internal agentRole;
@@ -62,6 +69,16 @@ contract AgentRoleTest is Test {
     }
 
     // ----- addAgent -----
+
+    function test_addAgent_AddsTheAgent() public {
+        vm.expectEmit(address(agentRole));
+        emit AgentAdded(aliceWallet);
+
+        vm.prank(ownerWallet);
+        agentRole.addAgent(aliceWallet);
+
+        assertTrue(agentRole.isAgent(aliceWallet), "alice should be an agent");
+    }
 
     function test_addAgent_RevertWhen_SenderIsNotTheOwner() public {
         vm.prank(bobWallet);
@@ -84,17 +101,19 @@ contract AgentRoleTest is Test {
         vm.stopPrank();
     }
 
-    function test_addAgent_AddsTheAgent() public {
-        vm.expectEmit(address(agentRole));
-        emit AgentAdded(aliceWallet);
+    // ----- removeAgent -----
 
-        vm.prank(ownerWallet);
+    function test_removeAgent_RemovesTheAgent() public {
+        vm.startPrank(ownerWallet);
         agentRole.addAgent(aliceWallet);
 
-        assertTrue(agentRole.isAgent(aliceWallet), "alice should be an agent");
-    }
+        vm.expectEmit(address(agentRole));
+        emit AgentRemoved(aliceWallet);
+        agentRole.removeAgent(aliceWallet);
+        vm.stopPrank();
 
-    // ----- removeAgent -----
+        assertFalse(agentRole.isAgent(aliceWallet), "alice should no longer be an agent");
+    }
 
     function test_removeAgent_RevertWhen_SenderIsNotTheOwner() public {
         vm.prank(bobWallet);
@@ -114,19 +133,11 @@ contract AgentRoleTest is Test {
         agentRole.removeAgent(aliceWallet);
     }
 
-    function test_removeAgent_RemovesTheAgent() public {
-        vm.startPrank(ownerWallet);
-        agentRole.addAgent(aliceWallet);
-
-        vm.expectEmit(address(agentRole));
-        emit AgentRemoved(aliceWallet);
-        agentRole.removeAgent(aliceWallet);
-        vm.stopPrank();
-
-        assertFalse(agentRole.isAgent(aliceWallet), "alice should no longer be an agent");
-    }
-
     // ----- isAgent -----
+
+    function test_isAgent_ReturnsFalse_ForAWalletThatWasNeverAdded() public view {
+        assertFalse(agentRole.isAgent(bobWallet), "bob was never made an agent");
+    }
 
     function test_isAgent_RevertWhen_AccountIsTheZeroAddress() public {
         vm.expectRevert(bytes("Roles: account is the zero address"));
@@ -135,12 +146,6 @@ contract AgentRoleTest is Test {
 
     // ----- onlyAgent -----
 
-    function test_onlyAgent_RevertWhen_SenderIsNotAnAgent() public {
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
-        agentRole.agentAction();
-    }
-
     function test_onlyAgent_LetsAnAgentThrough() public {
         vm.prank(ownerWallet);
         agentRole.addAgent(aliceWallet);
@@ -148,7 +153,13 @@ contract AgentRoleTest is Test {
         vm.prank(aliceWallet);
         agentRole.agentAction();
 
-        assertEq(agentRole.agentActions(), 1, "the agent action ran");
+        assertEq(agentRole.agentActions(), 1, "the agent action should have run once");
+    }
+
+    function test_onlyAgent_RevertWhen_SenderIsNotAnAgent() public {
+        vm.prank(aliceWallet);
+        vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
+        agentRole.agentAction();
     }
 
 }
