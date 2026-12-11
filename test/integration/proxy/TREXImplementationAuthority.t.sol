@@ -109,6 +109,22 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
         vm.stopPrank();
     }
 
+    function test_setIAFactory_RevertWhen_CalledOnANonReferenceContract() public {
+        TREXImplementationAuthority auxiliaryAuthority = _deployAuxiliaryAuthority(_deployFactoryOnTheSuiteAuthority());
+
+        vm.prank(deployer);
+        vm.expectRevert(bytes("only reference contract can call"));
+        auxiliaryAuthority.setIAFactory(anotherWallet);
+    }
+
+    // ----- getReferenceContract -----
+
+    function test_getReferenceContract_ReturnsTheAuthorityOfTheFactory() public {
+        TREXImplementationAuthority auxiliaryAuthority = _deployAuxiliaryAuthority(_deployFactoryOnTheSuiteAuthority());
+
+        assertEq(auxiliaryAuthority.getReferenceContract(), address(trexImplementationAuthority), "reference contract");
+    }
+
     // ----- fetchVersion -----
 
     function test_fetchVersion_RevertWhen_CalledOnTheReferenceContract() public {
@@ -260,6 +276,16 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
         vm.expectRevert(bytes("invalid IA"));
         trexImplementationAuthority.changeImplementationAuthority(address(token), address(otherAuthority));
         vm.stopPrank();
+    }
+
+    // ----- IAFactory.deployIA -----
+
+    function test_deployIA_RevertWhen_SenderIsNotTheReferenceContract() public {
+        (, IAFactory implementationAuthorityFactory) = _prepareSuiteForAuthorityChange();
+
+        vm.prank(deployer);
+        vm.expectRevert(bytes("only reference IA can deploy"));
+        implementationAuthorityFactory.deployIA(address(token));
     }
 
     // ----- Helpers -----
