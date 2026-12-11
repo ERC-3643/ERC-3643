@@ -190,6 +190,21 @@ contract TrustedIssuersRegistryTest is TREXSuiteTest {
         assertEq(trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuerContract), newTopics, "stored topics");
     }
 
+    /// @dev The issuer is not the first one listed under its topic: the update has to search the list for it.
+    function test_updateIssuerClaimTopics_RemovesAnIssuerListedAfterAnother() public {
+        IClaimIssuer secondIssuer = IClaimIssuer(anotherWallet);
+        vm.startPrank(deployer);
+        trustedIssuersRegistry.addTrustedIssuer(secondIssuer, _uintArray(CLAIM_TOPIC));
+
+        trustedIssuersRegistry.updateIssuerClaimTopics(secondIssuer, _uintArray(66));
+        vm.stopPrank();
+
+        IClaimIssuer[] memory issuersOfTheTopic = trustedIssuersRegistry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC);
+        assertEq(issuersOfTheTopic.length, 1, "one issuer left under the topic");
+        assertEq(address(issuersOfTheTopic[0]), address(claimIssuerContract), "the first issuer stays");
+        assertTrue(trustedIssuersRegistry.hasClaimTopic(address(secondIssuer), 66), "new topic of the second issuer");
+    }
+
     // ----- getTrustedIssuerClaimTopics -----
 
     function test_getTrustedIssuerClaimTopics_RevertWhen_IssuerIsNotTrusted() public {
