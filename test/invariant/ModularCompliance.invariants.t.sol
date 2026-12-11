@@ -48,11 +48,17 @@ import { TestModule } from "contracts/compliance/modular/modules/TestModule.sol"
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 import { ModularComplianceHandler } from "test/invariant/handlers/ModularComplianceHandler.sol";
 
-/// @title ModularCompliance invariants
-/// @notice Stateful fuzzing of the module set of a ModularCompliance bound to the suite's token, with a pool of 30
-///         TestModules for 25 slots.
+/// @title ModularComplianceInvariants
+/// @notice Checks five properties of the module set of a ModularCompliance that must hold after any sequence of module
+///  additions and removals.
+/// @dev How an invariant test runs: Forge calls the functions of the handler in random order with random arguments
+///  (256 runs of 64 calls, see foundry.toml) and, after each call, checks every `invariant_` function below. The
+///  handler keeps a "ghost" copy of what the state should be, which the invariants compare with the contract.
 ///
-/// Invariants:
+///  Starts from the suite of {TREXSuiteTest}; the token gets a ModularCompliance with no module, and the handler picks
+///  from a pool of 30 TestModules, more than the 25 the compliance can hold.
+///
+///  Invariants:
 ///   INV-1  getModules().length <= 25 and equals the ghost count of bound modules
 ///   INV-2  a pool module is listed exactly once when isModuleBound, and not at all otherwise; the ghost agrees
 ///   INV-3  the module's own view agrees: isComplianceBound(compliance) == isModuleBound(module)
@@ -60,9 +66,11 @@ import { ModularComplianceHandler } from "test/invariant/handlers/ModularComplia
 ///   INV-5  the compliance stays bound to the token
 contract ModularComplianceInvariants is StdInvariant, TREXSuiteTest {
 
+    /// @dev The handler picks from 30 modules; the compliance accepts at most 25.
     uint256 internal constant POOL_SIZE = 30;
     uint256 internal constant MAX_MODULES = 25;
 
+    /// @dev Bound to the suite's token, owned by `deployer`.
     ModularCompliance internal compliance;
     ModularComplianceHandler internal handler;
 
@@ -102,7 +110,8 @@ contract ModularComplianceInvariants is StdInvariant, TREXSuiteTest {
             address module = handler.poolAt(i);
             bool isBound = compliance.isModuleBound(module);
             assertEq(isBound, handler.ghostBound(module), "INV-2 bound flag drifted from the model");
-            assertEq(_occurrences(modules, module), isBound ? 1 : 0, "INV-2 list and bound flag disagree");
+            uint256 expectedOccurrences = isBound ? 1 : 0;
+            assertEq(_occurrences(modules, module), expectedOccurrences, "INV-2 list and bound flag disagree");
         }
     }
 
@@ -131,15 +140,21 @@ contract ModularComplianceInvariants is StdInvariant, TREXSuiteTest {
         assertEq(compliance.getTokenBound(), address(token), "INV-5 compliance unbound");
     }
 
+    /// @notice How often each action ran and succeeded (visible with `forge test -vv`).
     function invariant_callSummary() public view {
         console.log("addModule     ", handler.callsAddModule(), "succeeded", handler.successfulAdds());
         console.log("removeModule  ", handler.callsRemoveModule(), "succeeded", handler.successfulRemoves());
         console.log("bound modules ", compliance.getModules().length);
     }
 
+    // ----- Helpers -----
+
+    /// @dev How many times `_module` is in `_list`.
     function _occurrences(address[] memory _list, address _module) private pure returns (uint256 count) {
         for (uint256 i = 0; i < _list.length; ++i) {
-            if (_list[i] == _module) ++count;
+            if (_list[i] == _module) {
+                ++count;
+            }
         }
     }
 
