@@ -81,12 +81,22 @@ forge build --sizes      # Compile and check the contract size limits
 ### Testing
 
 ```bash
-forge test               # Run tests
+forge test               # Run every test
+npm run test:core        # Unit and integration tests only, without the fuzz and invariant campaigns
 forge test --gas-report  # Run tests with gas report
 ```
 
-Tests are written in Solidity. `test/unit` tests a contract on its own; `test/integration` starts every test from a
-complete T-REX suite deployed by `test/integration/helpers/TREXSuiteTest.sol`.
+Tests are written in Solidity, in four layers:
+
+- `test/unit` tests a contract on its own.
+- `test/integration` starts every test from a complete T-REX suite deployed by
+  `test/integration/helpers/TREXSuiteTest.sol`.
+- `test/fuzz` checks stateless properties over random inputs, 2,000 runs each: the balance, allowance and freeze
+  arithmetic of the token, the gateway fees, the factory salts, the registries, and every restricted entry point
+  refusing a caller without the role.
+- `test/invariant` runs stateful campaigns, 256 runs of 64 random calls, driven by the handlers in
+  `test/invariant/handlers`: the token with its pause, freeze, eligibility and compliance gates and wallet recovery,
+  the module set of a compliance, the trusted issuers registry, and two identity registries sharing one storage.
 
 ### Coverage
 
@@ -126,7 +136,9 @@ forge flatten <contract-path>  # Flatten a contract
 ├── contracts/            # Solidity contracts
 ├── test/
 │   ├── unit/             # Foundry tests of a contract on its own
-│   └── integration/      # Foundry tests on a complete T-REX suite
+│   ├── integration/      # Foundry tests on a complete T-REX suite
+│   ├── fuzz/             # Stateless property tests
+│   └── invariant/        # Stateful invariant campaigns and their handlers
 ├── foundry.toml          # Foundry configuration
 ├── soldeer.lock          # Dependency lock file
 └── docs/                 # Documentation files
