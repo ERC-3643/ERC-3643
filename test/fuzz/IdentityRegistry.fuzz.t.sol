@@ -43,9 +43,12 @@ import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.so
 
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
-/// @title IdentityRegistry property fuzzing
-/// @notice Whatever the wallet, identity and country, the registry reads back what was last written to its storage,
-///         and a deleted wallet leaves nothing behind.
+/// @title IdentityRegistryFuzzTest
+/// @notice Checks that, whatever the wallet, identity and country, the registry reads back what was last written to
+///  its storage, and that a deleted wallet leaves nothing behind.
+/// @dev Each test takes random inputs from Forge and runs 2,000 times; `bound` maps a random input into the range the
+///  property needs. Starts from the suite of {TREXSuiteTest}. `tokenAgent` is agent of the registry; Alice and Bob are
+///  registered. The registry stores identity addresses without calling them, so any non-zero address works.
 contract IdentityRegistryFuzzTest is TREXSuiteTest {
 
     function testFuzz_registerIdentity_StoresTheIdentityAndTheCountry(
@@ -116,6 +119,9 @@ contract IdentityRegistryFuzzTest is TREXSuiteTest {
         assertFalse(identityRegistry.isVerified(_wallet), "not verified");
     }
 
+    // ----- Helpers -----
+
+    /// @dev Discards the zero address, which the storage refuses, and the wallets already registered.
     function _assumeNewWallet(address _wallet) private view {
         vm.assume(_wallet != address(0) && !identityRegistry.contains(_wallet));
     }
