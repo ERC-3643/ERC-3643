@@ -46,27 +46,36 @@ import { TestModule } from "contracts/compliance/modular/modules/TestModule.sol"
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 import { UpgradedTestModule } from "test/integration/mocks/UpgradedTestModule.sol";
 
-/// @dev TestModule as modules are deployed in production: behind a ModuleProxy (ERC-1967, UUPS), initialized by the
-///  proxy constructor. It covers the shared logic of AbstractModuleUpgradeable.
+/// @title TestModuleTest
+/// @notice Tests TestModule deployed the way modules are deployed in production, and through it the shared logic of
+///  AbstractModuleUpgradeable: binding to compliances, the guards on module calls, and upgrades.
+/// @dev The module sits behind a ModuleProxy (an ERC-1967 proxy whose upgrades the module itself authorizes, the UUPS
+///  pattern), and the proxy constructor calls `initialize`. `setUp` deploys it as `deployer` and adds it to
+///  `compliance`, which binds the module to that compliance.
 contract TestModuleTest is TREXSuiteTest {
 
-    /// @dev Mirror IModule and IERC1967: solc 0.8.17 cannot emit an event through its interface name.
+    /// @dev Copies of the events of IModule and IERC1967 that the tests expect. Solidity 0.8.17 cannot emit an event
+    ///  declared in another contract (`emit IModule.Event` needs 0.8.21), so `vm.expectEmit` is given these.
     event ComplianceBound(address indexed _compliance);
     event ComplianceUnbound(address indexed _compliance);
     event Upgraded(address indexed implementation);
 
-    /// @dev Behind a ModuleProxy, owned by `deployer`.
+    /// @dev Behind a ModuleProxy, owned by `deployer`, bound to `compliance`.
     TestModule internal module;
 
-    /// @dev Owned by `deployer`, with `module` bound.
+    /// @dev Owned by `deployer`, with `module` added.
     ModularCompliance internal compliance;
+
+    /// @dev A compliance that `module` is not bound to. The module never calls a compliance, so this is a plain
+    ///  address.
+    address internal otherCompliance = makeAddr("otherCompliance");
 
     function setUp() public override {
         super.setUp();
         vm.startPrank(deployer);
         TestModule implementation = new TestModule();
-        module =
-            TestModule(address(new ModuleProxy(address(implementation), abi.encodeCall(TestModule.initialize, ()))));
+        bytes memory initializeCall = abi.encodeCall(TestModule.initialize, ());
+        module = TestModule(address(new ModuleProxy(address(implementation), initializeCall)));
         vm.stopPrank();
 
         compliance = _deployModularCompliance();
@@ -85,29 +94,35 @@ contract TestModuleTest is TREXSuiteTest {
         module.initialize();
     }
 
-    // ----- Module description -----
+    // ----- name / isPlugAndPlay / canComplianceBind -----
 
-    function test_description_NamesAPlugAndPlayModule() public view {
+    function test_name_ReturnsTestModule() public view {
         assertEq(module.name(), "TestModule", "name");
-        assertTrue(module.isPlugAndPlay(), "plug and play");
-        assertTrue(module.canComplianceBind(address(compliance)), "accepts any compliance");
+    }
+
+    function test_isPlugAndPlay_ReturnsTrue() public view {
+        assertTrue(module.isPlugAndPlay(), "TestModule should be plug and play");
+    }
+
+    function test_canComplianceBind_AcceptsAnyCompliance() public view {
+        assertTrue(module.canComplianceBind(otherCompliance), "TestModule should accept any compliance");
     }
 
     // ----- moduleCheck -----
 
     function test_moduleCheck_AllowsUntilTheComplianceBlocksTheModule() public {
-        assertTrue(module.moduleCheck(aliceWallet, bobWallet, 1, address(compliance)), "allows by default");
+        assertTrue(module.moduleCheck(aliceWallet, bobWallet, 1, address(compliance)), "should allow by default");
 
         vm.prank(deployer);
         compliance.callModuleFunction(abi.encodeCall(TestModule.blockModule, (true)), address(module));
 
-        assertFalse(module.moduleCheck(aliceWallet, bobWallet, 1, address(compliance)), "blocks once told to");
+        assertFalse(module.moduleCheck(aliceWallet, bobWallet, 1, address(compliance)), "should block once told to");
     }
 
-    // ----- Compliance hooks -----
+    // ----- onlyComplianceCall -----
 
-    /// @dev Every state-changing hook of the module is reserved to a bound compliance.
-    function test_hooks_RevertWhen_SenderIsNotABoundCompliance() public {
+    /// @dev Every function of the module that changes state is reserved to a bound compliance.
+    function test_onlyComplianceCall_RevertWhen_SenderIsNotABoundCompliance() public {
         vm.startPrank(anotherWallet);
         vm.expectRevert(bytes("only bound compliance can call"));
         module.moduleTransferAction(aliceWallet, bobWallet, 1);
@@ -128,6 +143,15 @@ contract TestModuleTest is TREXSuiteTest {
 
     // ----- bindCompliance -----
 
+    function test_bindCompliance_BindsTheCompliance() public {
+        vm.expectEmit(address(module));
+        emit ComplianceBound(otherCompliance);
+        vm.prank(otherCompliance);
+        module.bindCompliance(otherCompliance);
+
+        assertTrue(module.isComplianceBound(otherCompliance), "the other compliance should be bound");
+    }
+
     function test_bindCompliance_RevertWhen_ComplianceIsTheZeroAddress() public {
         vm.expectRevert(bytes("invalid argument - zero address"));
         module.bindCompliance(address(0));
@@ -139,24 +163,23 @@ contract TestModuleTest is TREXSuiteTest {
         module.bindCompliance(address(compliance));
     }
 
+    /// @dev A compliance binds itself: nobody else may bind it.
     function test_bindCompliance_RevertWhen_SenderIsNotTheCompliance() public {
         vm.prank(anotherWallet);
         vm.expectRevert(bytes("only compliance contract can call"));
-        module.bindCompliance(_unboundCompliance());
-    }
-
-    function test_bindCompliance_BindsTheCompliance() public {
-        address newCompliance = _unboundCompliance();
-
-        vm.expectEmit(address(module));
-        emit ComplianceBound(newCompliance);
-        vm.prank(newCompliance);
-        module.bindCompliance(newCompliance);
-
-        assertTrue(module.isComplianceBound(newCompliance), "bound");
+        module.bindCompliance(otherCompliance);
     }
 
     // ----- unbindCompliance -----
+
+    function test_unbindCompliance_UnbindsTheCompliance_WhenTheComplianceRemovesTheModule() public {
+        vm.expectEmit(address(module));
+        emit ComplianceUnbound(address(compliance));
+        vm.prank(deployer);
+        compliance.removeModule(address(module));
+
+        assertFalse(module.isComplianceBound(address(compliance)), "the compliance should be unbound");
+    }
 
     function test_unbindCompliance_RevertWhen_SenderIsNotABoundCompliance() public {
         vm.prank(anotherWallet);
@@ -170,22 +193,28 @@ contract TestModuleTest is TREXSuiteTest {
         module.unbindCompliance(address(0));
     }
 
+    /// @dev A compliance unbinds itself: even a bound compliance may not unbind another one.
     function test_unbindCompliance_RevertWhen_ABoundComplianceUnbindsAnotherOne() public {
         vm.prank(address(compliance));
         vm.expectRevert(bytes("only compliance contract can call"));
-        module.unbindCompliance(anotherWallet);
-    }
-
-    function test_unbindCompliance_UnbindsTheCompliance_WhenTheComplianceRemovesTheModule() public {
-        vm.expectEmit(address(module));
-        emit ComplianceUnbound(address(compliance));
-        vm.prank(deployer);
-        compliance.removeModule(address(module));
-
-        assertFalse(module.isComplianceBound(address(compliance)), "unbound");
+        module.unbindCompliance(otherCompliance);
     }
 
     // ----- upgradeTo -----
+
+    function test_upgradeTo_KeepsTheOwnerAndTheBoundCompliances() public {
+        UpgradedTestModule newImplementation = new UpgradedTestModule();
+
+        vm.expectEmit(address(module));
+        emit Upgraded(address(newImplementation));
+        vm.prank(deployer);
+        module.upgradeTo(address(newImplementation));
+
+        UpgradedTestModule upgradedModule = UpgradedTestModule(address(module));
+        assertEq(upgradedModule.name(), "UpgradedTestModule", "the proxy should run the new implementation");
+        assertTrue(upgradedModule.isComplianceBound(address(compliance)), "the compliance should still be bound");
+        assertEq(upgradedModule.owner(), deployer, "the owner should be kept");
+    }
 
     function test_upgradeTo_RevertWhen_SenderIsNotTheOwner() public {
         UpgradedTestModule newImplementation = new UpgradedTestModule();
@@ -195,23 +224,11 @@ contract TestModuleTest is TREXSuiteTest {
         module.upgradeTo(address(newImplementation));
     }
 
-    function test_upgradeTo_KeepsTheBoundCompliances() public {
-        UpgradedTestModule newImplementation = new UpgradedTestModule();
-
-        vm.expectEmit(address(module));
-        emit Upgraded(address(newImplementation));
-        vm.prank(deployer);
-        module.upgradeTo(address(newImplementation));
-
-        UpgradedTestModule upgradedModule = UpgradedTestModule(address(module));
-        assertEq(upgradedModule.name(), "UpgradedTestModule", "new implementation");
-        assertTrue(upgradedModule.isComplianceBound(address(compliance)), "compliance still bound");
-        assertEq(upgradedModule.owner(), deployer, "owner kept");
-    }
-
     // ----- onlyBoundCompliance -----
 
-    function test_onlyBoundCompliance_ChecksTheComplianceInTheArguments() public {
+    /// @dev TestModule does not use `onlyBoundCompliance`, so the test upgrades it to UpgradedTestModule, whose
+    ///  `setLimit` does.
+    function test_onlyBoundCompliance_AcceptsOnlyABoundComplianceAsArgument() public {
         UpgradedTestModule newImplementation = new UpgradedTestModule();
         vm.prank(deployer);
         module.upgradeTo(address(newImplementation));
@@ -221,14 +238,7 @@ contract TestModuleTest is TREXSuiteTest {
         assertEq(upgradedModule.limitOf(address(compliance)), 7, "limit of the bound compliance");
 
         vm.expectRevert(bytes("compliance not bound"));
-        upgradedModule.setLimit(anotherWallet, 7);
-    }
-
-    // ----- Helpers -----
-
-    /// @dev Any contract address that is not bound to the module stands for a second compliance.
-    function _unboundCompliance() private view returns (address) {
-        return address(defaultCompliance);
+        upgradedModule.setLimit(otherCompliance, 7);
     }
 
 }
