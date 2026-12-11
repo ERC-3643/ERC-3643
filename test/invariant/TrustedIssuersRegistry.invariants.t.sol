@@ -67,7 +67,7 @@ contract TrustedIssuersRegistryInvariants is StdInvariant, TREXSuiteTest {
         super.setUp();
 
         IClaimIssuer[] memory issuers = new IClaimIssuer[](6);
-        issuers[0] = claimIssuerContract;
+        issuers[0] = claimIssuer;
         for (uint256 i = 1; i < issuers.length; ++i) {
             issuers[i] = IClaimIssuer(makeAddr(string.concat("issuer", vm.toString(i))));
         }

@@ -331,9 +331,9 @@ contract AuthFuzzTest is TREXSuiteTest {
         vm.expectRevert(NOT_OWNER);
         trustedIssuersRegistry.addTrustedIssuer(IClaimIssuer(_issuer), _uintArray(_topic));
         vm.expectRevert(NOT_OWNER);
-        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuerContract, _uintArray(_topic));
+        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuer, _uintArray(_topic));
         vm.expectRevert(NOT_OWNER);
-        trustedIssuersRegistry.removeTrustedIssuer(claimIssuerContract);
+        trustedIssuersRegistry.removeTrustedIssuer(claimIssuer);
         vm.stopPrank();
     }
 

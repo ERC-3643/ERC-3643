@@ -67,37 +67,45 @@ import { IdentityRegistryStorage } from "contracts/registry/implementation/Ident
 import { TrustedIssuersRegistry } from "contracts/registry/implementation/TrustedIssuersRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 
-/// @dev Deploys a complete T-REX v4 suite the way an issuer runs it, as the starting point of every integration test.
+/// @title TREXSuiteTest
+/// @notice Base contract of the integration tests: before every test, deploys a complete T-REX v4 suite the way an
+///  issuer runs it.
+/// @dev What `setUp` deploys:
+///  - ONCHAINID: an Identity implementation behind an ImplementationAuthority, an IdFactory that the TREXFactory may
+///    use, a ClaimIssuer whose signing key holds the CLAIM purpose, and identities for Alice, Bob and Charlie;
+///  - T-REX: the six implementations published as version 4.0.0 on a reference TREXImplementationAuthority, a
+///    TREXFactory, and one token suite deployed by hand behind the T-REX proxies, with DefaultCompliance (a
+///    compliance that allows every transfer) as its compliance.
 ///
-///  ONCHAINID side: an Identity implementation behind an ImplementationAuthority, an IdFactory that knows the
-///  TREXFactory, a ClaimIssuer whose signing key holds the CLAIM purpose, and identity proxies for Alice, Bob and
-///  Charlie. T-REX side: the six implementations registered as version 4.0.0 in a reference
-///  TREXImplementationAuthority, a TREXFactory, and one token suite deployed by hand behind the T-REX proxies, with
-///  DefaultCompliance as its compliance.
-///
-///  State at the end of `setUp`: one claim topic required, the ClaimIssuer trusted for it; Alice (country 42) and Bob
-///  (country 666) registered and holding a signed claim for that topic, Charlie deployed but not registered; Alice
-///  holds 1000 tokens, Bob 500; the token is unpaused; `deployer` owns every contract, `tokenAgent` is agent of the
-///  token and of the identity registry, and the token is agent of the identity registry.
+///  State at the end of `setUp`:
+///  - `deployer` owns every contract; `tokenAgent` is agent of the token and of the identity registry; the token is
+///    agent of the identity registry too, because wallet recovery registers the new wallet through it;
+///  - the claim topics registry requires CLAIM_TOPIC, and the trusted issuers registry trusts the ClaimIssuer for it;
+///  - Alice and Bob are registered and hold a claim for CLAIM_TOPIC signed by the ClaimIssuer, so both are verified;
+///    Charlie has an identity but is not registered;
+///  - Alice holds ALICE_INITIAL_BALANCE tokens, Bob BOB_INITIAL_BALANCE, and the token is unpaused.
 abstract contract TREXSuiteTest is Test {
 
     // ----- Constants -----
 
-    /// @dev ERC-734 key purposes and key type, as ONCHAINID numbers them.
+    /// @dev Key purposes and key type of ERC-734, the key manager of an ONCHAINID identity, as ONCHAINID numbers them.
     uint256 internal constant MANAGEMENT_KEY = 1;
     uint256 internal constant ACTION_KEY = 2;
     uint256 internal constant CLAIM_KEY = 3;
     uint256 internal constant ECDSA_KEY_TYPE = 1;
 
-    /// @dev ERC-735 signature scheme of a claim signed with an ECDSA key.
+    /// @dev Signature scheme of ERC-735, the claim holder of an ONCHAINID identity, for a claim signed with ECDSA.
     uint256 internal constant ECDSA_CLAIM_SCHEME = 1;
 
+    /// @dev The one claim topic the suite requires from investors, and the public data of the claims issued for it.
     uint256 internal constant CLAIM_TOPIC = uint256(keccak256("CLAIM_TOPIC"));
     bytes internal constant CLAIM_DATA = "Some claim public data.";
 
+    /// @dev Investor countries are plain uint16 values for the registry; these two are arbitrary.
     uint16 internal constant ALICE_COUNTRY = 42;
     uint16 internal constant BOB_COUNTRY = 666;
 
+    /// @dev Balances minted in `setUp`, in whole tokens: the suite's token has no decimals.
     uint256 internal constant ALICE_INITIAL_BALANCE = 1000;
     uint256 internal constant BOB_INITIAL_BALANCE = 500;
 
@@ -105,18 +113,29 @@ abstract contract TREXSuiteTest is Test {
     string internal constant TOKEN_SYMBOL = "TREX";
     uint8 internal constant TOKEN_DECIMALS = 0;
 
+    /// @dev Decimals of the tokens the tests deploy through the TREXFactory with {_tokenDetails}.
+    uint8 internal constant FACTORY_TOKEN_DECIMALS = 8;
+
     // ----- Accounts -----
 
+    /// @dev Deploys and owns every contract of the suite, the TREXFactory and the implementation authority included.
     address internal deployer = makeAddr("deployer");
+    /// @dev Manages the ONCHAINID identity of the token.
     address internal tokenIssuer = makeAddr("tokenIssuer");
+    /// @dev Agent of the token and of the identity registry: mints, burns, freezes and registers investors.
     address internal tokenAgent = makeAddr("tokenAgent");
-    address internal claimIssuer = makeAddr("claimIssuer");
+    /// @dev Manages the ClaimIssuer contract: adds its keys and revokes its claims.
+    address internal claimIssuerManager = makeAddr("claimIssuerManager");
+    /// @dev Investors. Alice and Bob are registered and eligible; Charlie has an identity but is not registered.
     address internal aliceWallet = makeAddr("aliceWallet");
     address internal bobWallet = makeAddr("bobWallet");
     address internal charlieWallet = makeAddr("charlieWallet");
+    /// @dev A wallet with no role and no identity anywhere in the suite.
     address internal anotherWallet = makeAddr("anotherWallet");
 
+    /// @dev The key that signs the ClaimIssuer's claims; it holds the CLAIM purpose on the ClaimIssuer.
     Account internal claimIssuerSigningKey = makeAccount("claimIssuerSigningKey");
+    /// @dev A key with the ACTION purpose on Alice's identity.
     Account internal aliceActionKey = makeAccount("aliceActionKey");
 
     // ----- ONCHAINID -----
@@ -125,7 +144,7 @@ abstract contract TREXSuiteTest is Test {
     ImplementationAuthority internal identityImplementationAuthority;
     IdFactory internal identityFactory;
 
-    ClaimIssuer internal claimIssuerContract;
+    ClaimIssuer internal claimIssuer;
     Identity internal aliceIdentity;
     Identity internal bobIdentity;
     Identity internal charlieIdentity;
@@ -149,7 +168,8 @@ abstract contract TREXSuiteTest is Test {
     IdentityRegistryStorage internal identityRegistryStorage;
     IdentityRegistry internal identityRegistry;
     DefaultCompliance internal defaultCompliance;
-    Identity internal tokenOID;
+    /// @dev The ONCHAINID identity of the token.
+    Identity internal tokenIdentity;
     Token internal token;
 
     function setUp() public virtual {
@@ -190,7 +210,7 @@ abstract contract TREXSuiteTest is Test {
     ///  it, allowed to create token identities on the IdFactory. Runs as `deployer`.
     function _deployAuthorityAndFactory() private {
         trexImplementationAuthority = new TREXImplementationAuthority(true, address(0), address(0));
-        trexImplementationAuthority.addAndUseTREXVersion(_version(4, 0, 0), _implementations());
+        trexImplementationAuthority.addAndUseTREXVersion(_suiteVersion(), _implementations());
 
         trexFactory = new TREXFactory(address(trexImplementationAuthority), address(identityFactory));
         identityFactory.addTokenFactory(address(trexFactory));
@@ -215,7 +235,7 @@ abstract contract TREXSuiteTest is Test {
             )
         );
 
-        tokenOID = _deployIdentity(tokenIssuer);
+        tokenIdentity = _deployIdentity(tokenIssuer);
         token = Token(
             address(
                 new TokenProxy(
@@ -225,7 +245,7 @@ abstract contract TREXSuiteTest is Test {
                     TOKEN_NAME,
                     TOKEN_SYMBOL,
                     TOKEN_DECIMALS,
-                    address(tokenOID)
+                    address(tokenIdentity)
                 )
             )
         );
@@ -235,18 +255,18 @@ abstract contract TREXSuiteTest is Test {
         claimTopicsRegistry.addClaimTopic(CLAIM_TOPIC);
     }
 
-    /// @dev Deploys the ClaimIssuer managed by `claimIssuer`, gives its signing key the CLAIM purpose and trusts it
-    ///  for the required claim topic.
+    /// @dev Deploys the ClaimIssuer managed by `claimIssuerManager`, gives its signing key the CLAIM purpose and
+    ///  trusts it for the required claim topic.
     function _deployClaimIssuer() private {
-        vm.startPrank(claimIssuer);
-        claimIssuerContract = new ClaimIssuer(claimIssuer);
-        claimIssuerContract.addKey(_keyHash(claimIssuerSigningKey.addr), CLAIM_KEY, ECDSA_KEY_TYPE);
+        vm.startPrank(claimIssuerManager);
+        claimIssuer = new ClaimIssuer(claimIssuerManager);
+        claimIssuer.addKey(_keyHash(claimIssuerSigningKey.addr), CLAIM_KEY, ECDSA_KEY_TYPE);
         vm.stopPrank();
 
         uint256[] memory claimTopics = new uint256[](1);
         claimTopics[0] = CLAIM_TOPIC;
         vm.prank(deployer);
-        trustedIssuersRegistry.addTrustedIssuer(claimIssuerContract, claimTopics);
+        trustedIssuersRegistry.addTrustedIssuer(claimIssuer, claimTopics);
     }
 
     /// @dev Deploys the identities of Alice, Bob and Charlie, each managed by the investor's wallet, and gives Alice's
@@ -300,7 +320,8 @@ abstract contract TREXSuiteTest is Test {
 
     // ----- Helpers for the tests -----
 
-    /// @dev Deploys an ONCHAINID identity proxy on the suite's identity implementation authority.
+    /// @dev Deploys an ONCHAINID identity proxy on the suite's identity implementation authority, managed by
+    ///  `_managementKey`.
     function _deployIdentity(address _managementKey) internal returns (Identity identity) {
         identity = Identity(address(new IdentityProxy(address(identityImplementationAuthority), _managementKey)));
     }
@@ -309,19 +330,21 @@ abstract contract TREXSuiteTest is Test {
     function _addSignedClaim(Identity _identity, address _manager) internal {
         bytes memory signature = _signClaim(claimIssuerSigningKey, address(_identity), CLAIM_TOPIC, CLAIM_DATA);
         vm.prank(_manager);
-        _identity.addClaim(CLAIM_TOPIC, ECDSA_CLAIM_SCHEME, address(claimIssuerContract), signature, CLAIM_DATA, "");
+        _identity.addClaim(CLAIM_TOPIC, ECDSA_CLAIM_SCHEME, address(claimIssuer), signature, CLAIM_DATA, "");
     }
 
     /// @dev Signs a claim the way ONCHAINID's ClaimIssuer verifies it: an Ethereum signed message of
-    ///  keccak256(abi.encode(identity, topic, data)), packed as r, s, v.
+    ///  keccak256(abi.encode(identity, topic, data)). The 65-byte signature is the ECDSA values r, s and v, in that
+    ///  order, as OpenZeppelin's ECDSA.recover reads them.
     function _signClaim(Account memory _signer, address _identity, uint256 _topic, bytes memory _data)
         internal
         pure
         returns (bytes memory signature)
     {
         bytes32 claimHash = keccak256(abi.encode(_identity, _topic, _data));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(_signer.key, ECDSA.toEthSignedMessageHash(claimHash));
-        signature = abi.encodePacked(r, s, v);
+        (uint8 recoveryId, bytes32 signatureR, bytes32 signatureS) =
+            vm.sign(_signer.key, ECDSA.toEthSignedMessageHash(claimHash));
+        signature = abi.encodePacked(signatureR, signatureS, recoveryId);
     }
 
     /// @dev ERC-734 key identifier of an address key.
@@ -329,17 +352,20 @@ abstract contract TREXSuiteTest is Test {
         return keccak256(abi.encode(_key));
     }
 
+    /// @dev A uint256 array of one element. Solidity has no literal for dynamic arrays, hence these three helpers.
     function _uintArray(uint256 _first) internal pure returns (uint256[] memory values) {
         values = new uint256[](1);
         values[0] = _first;
     }
 
+    /// @dev A uint256 array of two elements.
     function _uintArray(uint256 _first, uint256 _second) internal pure returns (uint256[] memory values) {
         values = new uint256[](2);
         values[0] = _first;
         values[1] = _second;
     }
 
+    /// @dev A uint256 array of three elements.
     function _uintArray(uint256 _first, uint256 _second, uint256 _third)
         internal
         pure
@@ -363,6 +389,12 @@ abstract contract TREXSuiteTest is Test {
         });
     }
 
+    /// @dev The version the suite's implementations are published under in `setUp`: 4.0.0.
+    function _suiteVersion() internal pure returns (ITREXImplementationAuthority.Version memory) {
+        return _version(4, 0, 0);
+    }
+
+    /// @dev A version number in the struct the implementation authority uses.
     function _version(uint8 _major, uint8 _minor, uint8 _patch)
         internal
         pure
@@ -371,8 +403,8 @@ abstract contract TREXSuiteTest is Test {
         return ITREXImplementationAuthority.Version({ major: _major, minor: _minor, patch: _patch });
     }
 
-    /// @dev Token details for a factory deployment owned by `_owner`, with 8 decimals, a new identity registry
-    ///  storage, a new token ONCHAINID, and no agent, module or module setting.
+    /// @dev Token details for a factory deployment owned by `_owner`, with FACTORY_TOKEN_DECIMALS decimals, a new
+    ///  identity registry storage, a new token ONCHAINID, and no agent, module or module setting.
     function _tokenDetails(address _owner, string memory _name, string memory _symbol)
         internal
         pure
@@ -382,7 +414,7 @@ abstract contract TREXSuiteTest is Test {
             owner: _owner,
             name: _name,
             symbol: _symbol,
-            decimals: 8,
+            decimals: FACTORY_TOKEN_DECIMALS,
             irs: address(0),
             ONCHAINID: address(0),
             irAgents: new address[](0),

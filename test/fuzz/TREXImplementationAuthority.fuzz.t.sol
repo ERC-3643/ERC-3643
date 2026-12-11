@@ -66,7 +66,7 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
 
         // Going back to 4.0.0 serves the suite's implementations again.
         vm.prank(deployer);
-        trexImplementationAuthority.useTREXVersion(_version(4, 0, 0));
+        trexImplementationAuthority.useTREXVersion(_suiteVersion());
         _assertCurrentVersion(4, 0, 0);
         _assertServes(_implementations());
     }

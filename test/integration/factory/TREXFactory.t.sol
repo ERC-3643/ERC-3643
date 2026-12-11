@@ -164,7 +164,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         ITREXFactory.ClaimDetails memory claimDetails = _noClaims();
         claimDetails.claimTopics = _uintArray(demoTopic);
         claimDetails.issuers = new address[](1);
-        claimDetails.issuers[0] = address(claimIssuerContract);
+        claimDetails.issuers[0] = address(claimIssuer);
         claimDetails.issuerClaims = new uint256[][](1);
         claimDetails.issuerClaims[0] = _uintArray(demoTopic);
 
@@ -218,7 +218,7 @@ contract TREXFactoryTest is TREXSuiteTest {
     function test_setImplementationAuthority_SetsTheAuthority() public {
         vm.startPrank(deployer);
         TREXImplementationAuthority newAuthority = new TREXImplementationAuthority(true, address(0), address(0));
-        newAuthority.addAndUseTREXVersion(_version(4, 0, 0), _implementations());
+        newAuthority.addAndUseTREXVersion(_suiteVersion(), _implementations());
 
         vm.expectEmit(address(trexFactory));
         emit ImplementationAuthoritySet(address(newAuthority));

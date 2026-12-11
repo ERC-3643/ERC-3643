@@ -69,7 +69,7 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
     function test_setTREXFactory_RevertWhen_FactoryUsesAnotherAuthority() public {
         vm.startPrank(deployer);
         TREXImplementationAuthority otherAuthority = new TREXImplementationAuthority(true, address(0), address(0));
-        otherAuthority.addAndUseTREXVersion(_version(4, 0, 0), _implementations());
+        otherAuthority.addAndUseTREXVersion(_suiteVersion(), _implementations());
         TREXFactory otherFactory = new TREXFactory(address(otherAuthority), address(identityFactory));
 
         vm.expectRevert(bytes("only reference contract can call"));
@@ -130,16 +130,16 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
     function test_fetchVersion_RevertWhen_CalledOnTheReferenceContract() public {
         vm.prank(deployer);
         vm.expectRevert(bytes("cannot call on reference contract"));
-        trexImplementationAuthority.fetchVersion(_version(4, 0, 0));
+        trexImplementationAuthority.fetchVersion(_suiteVersion());
     }
 
     function test_fetchVersion_RevertWhen_VersionWasAlreadyFetched() public {
         TREXImplementationAuthority auxiliaryAuthority = _deployAuxiliaryAuthority(_deployFactoryOnTheSuiteAuthority());
         vm.startPrank(deployer);
-        auxiliaryAuthority.fetchVersion(_version(4, 0, 0));
+        auxiliaryAuthority.fetchVersion(_suiteVersion());
 
         vm.expectRevert(bytes("version fetched already"));
-        auxiliaryAuthority.fetchVersion(_version(4, 0, 0));
+        auxiliaryAuthority.fetchVersion(_suiteVersion());
         vm.stopPrank();
     }
 
@@ -147,9 +147,9 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
         TREXImplementationAuthority auxiliaryAuthority = _deployAuxiliaryAuthority(_deployFactoryOnTheSuiteAuthority());
 
         vm.expectEmit(address(auxiliaryAuthority));
-        emit TREXVersionFetched(_version(4, 0, 0), _implementations());
+        emit TREXVersionFetched(_suiteVersion(), _implementations());
         vm.prank(deployer);
-        auxiliaryAuthority.fetchVersion(_version(4, 0, 0));
+        auxiliaryAuthority.fetchVersion(_suiteVersion());
     }
 
     // ----- addTREXVersion -----
@@ -168,13 +168,13 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
 
         vm.prank(deployer);
         vm.expectRevert(bytes("ONLY reference contract can add versions"));
-        auxiliaryAuthority.addTREXVersion(_version(4, 0, 0), _implementations());
+        auxiliaryAuthority.addTREXVersion(_suiteVersion(), _implementations());
     }
 
     function test_addTREXVersion_RevertWhen_VersionAlreadyExists() public {
         vm.prank(deployer);
         vm.expectRevert(bytes("version already exists"));
-        trexImplementationAuthority.addTREXVersion(_version(4, 0, 0), _implementations());
+        trexImplementationAuthority.addTREXVersion(_suiteVersion(), _implementations());
     }
 
     function test_addTREXVersion_RevertWhen_AnImplementationIsTheZeroAddress() public {
@@ -191,13 +191,13 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
     function test_useTREXVersion_RevertWhen_SenderIsNotTheOwner() public {
         vm.prank(anotherWallet);
         vm.expectRevert(bytes("Ownable: caller is not the owner"));
-        trexImplementationAuthority.useTREXVersion(_version(4, 0, 0));
+        trexImplementationAuthority.useTREXVersion(_suiteVersion());
     }
 
     function test_useTREXVersion_RevertWhen_VersionIsAlreadyInUse() public {
         vm.prank(deployer);
         vm.expectRevert(bytes("version already in use"));
-        trexImplementationAuthority.useTREXVersion(_version(4, 0, 0));
+        trexImplementationAuthority.useTREXVersion(_suiteVersion());
     }
 
     function test_useTREXVersion_RevertWhen_VersionDoesNotExist() public {
@@ -259,7 +259,7 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
         vm.startPrank(deployer);
         TREXImplementationAuthority otherAuthority =
             new TREXImplementationAuthority(true, address(newFactory), address(trexImplementationAuthority));
-        otherAuthority.addAndUseTREXVersion(_version(4, 0, 0), _implementations());
+        otherAuthority.addAndUseTREXVersion(_suiteVersion(), _implementations());
 
         vm.expectRevert(bytes("new IA is NOT reference contract"));
         trexImplementationAuthority.changeImplementationAuthority(address(token), address(otherAuthority));
@@ -270,8 +270,8 @@ contract TREXImplementationAuthorityTest is TREXSuiteTest {
         (TREXFactory newFactory,) = _prepareSuiteForAuthorityChange();
         TREXImplementationAuthority otherAuthority = _deployAuxiliaryAuthority(newFactory);
         vm.startPrank(deployer);
-        otherAuthority.fetchVersion(_version(4, 0, 0));
-        otherAuthority.useTREXVersion(_version(4, 0, 0));
+        otherAuthority.fetchVersion(_suiteVersion());
+        otherAuthority.useTREXVersion(_suiteVersion());
 
         vm.expectRevert(bytes("invalid IA"));
         trexImplementationAuthority.changeImplementationAuthority(address(token), address(otherAuthority));

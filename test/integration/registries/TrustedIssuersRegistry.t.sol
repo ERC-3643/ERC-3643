@@ -64,11 +64,11 @@ contract TrustedIssuersRegistryTest is TREXSuiteTest {
     }
 
     function test_addTrustedIssuer_RevertWhen_IssuerIsAlreadyTrusted() public {
-        uint256[] memory claimTopics = trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuerContract);
+        uint256[] memory claimTopics = trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuer);
 
         vm.prank(deployer);
         vm.expectRevert(bytes("trusted Issuer already exists"));
-        trustedIssuersRegistry.addTrustedIssuer(claimIssuerContract, claimTopics);
+        trustedIssuersRegistry.addTrustedIssuer(claimIssuer, claimTopics);
     }
 
     function test_addTrustedIssuer_RevertWhen_ClaimTopicsAreEmpty() public {
@@ -133,7 +133,7 @@ contract TrustedIssuersRegistryTest is TREXSuiteTest {
         assertFalse(trustedIssuersRegistry.isTrustedIssuer(anotherWallet), "issuer should no longer be trusted");
         IClaimIssuer[] memory trustedIssuers = trustedIssuersRegistry.getTrustedIssuers();
         assertEq(trustedIssuers.length, 3, "three issuers should remain");
-        assertEq(address(trustedIssuers[0]), address(claimIssuerContract), "first issuer");
+        assertEq(address(trustedIssuers[0]), address(claimIssuer), "first issuer");
         assertEq(address(trustedIssuers[1]), bobWallet, "second issuer");
         assertEq(address(trustedIssuers[2]), charlieWallet, "the last issuer should take the removed slot");
     }
@@ -161,33 +161,31 @@ contract TrustedIssuersRegistryTest is TREXSuiteTest {
     function test_updateIssuerClaimTopics_RevertWhen_MoreThanFifteenClaimTopics() public {
         vm.prank(deployer);
         vm.expectRevert(bytes("cannot have more than 15 claim topics"));
-        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuerContract, _sequence(16));
+        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuer, _sequence(16));
     }
 
     function test_updateIssuerClaimTopics_RevertWhen_ClaimTopicsAreEmpty() public {
         vm.prank(deployer);
         vm.expectRevert(bytes("claim topics cannot be empty"));
-        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuerContract, new uint256[](0));
+        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuer, new uint256[](0));
     }
 
     function test_updateIssuerClaimTopics_ReplacesTheTopicsOfTheIssuer() public {
-        uint256[] memory previousTopics = trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuerContract);
+        uint256[] memory previousTopics = trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuer);
         uint256[] memory newTopics = _uintArray(66, 100);
 
         vm.expectEmit(address(trustedIssuersRegistry));
-        emit ClaimTopicsUpdated(claimIssuerContract, newTopics);
+        emit ClaimTopicsUpdated(claimIssuer, newTopics);
         vm.prank(deployer);
-        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuerContract, newTopics);
+        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuer, newTopics);
 
-        assertTrue(trustedIssuersRegistry.hasClaimTopic(address(claimIssuerContract), 66), "topic 66 should be trusted");
-        assertTrue(
-            trustedIssuersRegistry.hasClaimTopic(address(claimIssuerContract), 100), "topic 100 should be trusted"
-        );
+        assertTrue(trustedIssuersRegistry.hasClaimTopic(address(claimIssuer), 66), "topic 66 should be trusted");
+        assertTrue(trustedIssuersRegistry.hasClaimTopic(address(claimIssuer), 100), "topic 100 should be trusted");
         assertFalse(
-            trustedIssuersRegistry.hasClaimTopic(address(claimIssuerContract), previousTopics[0]),
+            trustedIssuersRegistry.hasClaimTopic(address(claimIssuer), previousTopics[0]),
             "the previous topic should no longer be trusted"
         );
-        assertEq(trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuerContract), newTopics, "stored topics");
+        assertEq(trustedIssuersRegistry.getTrustedIssuerClaimTopics(claimIssuer), newTopics, "stored topics");
     }
 
     /// @dev The issuer is not the first one listed under its topic: the update has to search the list for it.
@@ -201,7 +199,7 @@ contract TrustedIssuersRegistryTest is TREXSuiteTest {
 
         IClaimIssuer[] memory issuersOfTheTopic = trustedIssuersRegistry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC);
         assertEq(issuersOfTheTopic.length, 1, "one issuer left under the topic");
-        assertEq(address(issuersOfTheTopic[0]), address(claimIssuerContract), "the first issuer stays");
+        assertEq(address(issuersOfTheTopic[0]), address(claimIssuer), "the first issuer stays");
         assertTrue(trustedIssuersRegistry.hasClaimTopic(address(secondIssuer), 66), "new topic of the second issuer");
     }
 

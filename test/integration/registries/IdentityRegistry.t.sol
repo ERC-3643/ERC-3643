@@ -224,7 +224,7 @@ contract IdentityRegistryTest is TREXSuiteTest {
         uint256 secondTopic = uint256(keccak256("SECOND_CLAIM_TOPIC"));
         vm.startPrank(deployer);
         claimTopicsRegistry.addClaimTopic(secondTopic);
-        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuerContract, _uintArray(CLAIM_TOPIC, secondTopic));
+        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuer, _uintArray(CLAIM_TOPIC, secondTopic));
         vm.stopPrank();
 
         assertFalse(identityRegistry.isVerified(aliceWallet), "alice holds no claim for the second topic");
@@ -232,7 +232,7 @@ contract IdentityRegistryTest is TREXSuiteTest {
         bytes memory data = "second claim";
         bytes memory signature = _signClaim(claimIssuerSigningKey, address(aliceIdentity), secondTopic, data);
         vm.prank(aliceWallet);
-        aliceIdentity.addClaim(secondTopic, ECDSA_CLAIM_SCHEME, address(claimIssuerContract), signature, data, "");
+        aliceIdentity.addClaim(secondTopic, ECDSA_CLAIM_SCHEME, address(claimIssuer), signature, data, "");
 
         assertTrue(identityRegistry.isVerified(aliceWallet), "alice holds a claim for both topics");
     }
@@ -258,8 +258,8 @@ contract IdentityRegistryTest is TREXSuiteTest {
         bytes32[] memory claimIds = aliceIdentity.getClaimIdsByTopic(topics[0]);
         (,,, bytes memory signature,,) = aliceIdentity.getClaim(claimIds[0]);
 
-        vm.prank(claimIssuer);
-        claimIssuerContract.revokeClaimBySignature(signature);
+        vm.prank(claimIssuerManager);
+        claimIssuer.revokeClaimBySignature(signature);
 
         assertFalse(identityRegistry.isVerified(aliceWallet), "the only claim is revoked");
     }
@@ -269,9 +269,9 @@ contract IdentityRegistryTest is TREXSuiteTest {
         uint256[] memory claimTopics = claimTopicsRegistry.getClaimTopics();
 
         vm.startPrank(deployer);
-        trustedIssuersRegistry.removeTrustedIssuer(claimIssuerContract);
+        trustedIssuersRegistry.removeTrustedIssuer(claimIssuer);
         trustedIssuersRegistry.addTrustedIssuer(IClaimIssuer(address(trickyClaimIssuer)), claimTopics);
-        trustedIssuersRegistry.addTrustedIssuer(claimIssuerContract, claimTopics);
+        trustedIssuersRegistry.addTrustedIssuer(claimIssuer, claimTopics);
         vm.stopPrank();
 
         bytes32[] memory claimIds = aliceIdentity.getClaimIdsByTopic(claimTopics[0]);
