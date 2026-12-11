@@ -55,6 +55,7 @@ contract TokenInformationTest is TREXSuiteTest {
     );
     event Paused(address _userAddress);
     event Unpaused(address _userAddress);
+    event TokensUnfrozen(address indexed _userAddress, uint256 _amount);
 
     // ----- setName -----
 
@@ -240,6 +241,18 @@ contract TokenInformationTest is TREXSuiteTest {
         vm.prank(anotherWallet);
         vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
         token.unfreezePartialTokens(anotherWallet, 1);
+    }
+
+    function test_unfreezePartialTokens_ReleasesTheTokens() public {
+        vm.startPrank(tokenAgent);
+        token.freezePartialTokens(aliceWallet, 300);
+
+        vm.expectEmit(address(token));
+        emit TokensUnfrozen(aliceWallet, 100);
+        token.unfreezePartialTokens(aliceWallet, 100);
+        vm.stopPrank();
+
+        assertEq(token.getFrozenTokens(aliceWallet), 200, "frozen tokens");
     }
 
     function test_unfreezePartialTokens_RevertWhen_AmountExceedsTheFrozenTokens() public {
