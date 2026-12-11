@@ -48,15 +48,29 @@ import { IdentityRegistry } from "contracts/registry/implementation/IdentityRegi
 import { Token } from "contracts/token/Token.sol";
 
 /// @title TokenHandler
-/// @notice Bounded action driver for the Token invariant suite. Every external function is a transition the invariant
-///         fuzzer may call in any order. Token holders are restricted to a fixed set of actors so that the invariant
-///         contract can enumerate every balance.
+/// @notice The actions the token invariant suite performs in random order: mints, burns, transfers, freezes, pauses,
+///  registrations and recoveries.
+/// @dev Forge calls the external functions of this contract in random sequences, with random arguments. Each
+///  function turns its random "seed" arguments into a valid choice (an actor, an amount), performs the action with
+///  `vm.prank` as the right account, and swallows the revert if the token refuses it. Token holders are limited to a
+///  fixed set of actors, so that the invariant contract can add up every balance.
 ///
-///         Before each holder-initiated transfer the handler records the gates the token must enforce (pause, frozen
-///         wallets, frozen tokens, recipient eligibility, compliance). If the transfer then succeeds although a gate
-///         was closed, a leak flag is raised for the invariant contract to report. Ghost variables track the supply
-///         movements independently of the token.
+///  Before each holder-initiated transfer the handler records the gates the token must enforce (pause, frozen
+///  wallets, frozen tokens, recipient eligibility, compliance). If the transfer then succeeds although a gate
+///  was closed, a leak flag is raised for the invariant contract to report. Ghost variables track the supply
+///  movements independently of the token.
 contract TokenHandler is Test {
+
+    /// @dev The gates a holder transfer must pass, read just before the transfer, and the two balances before it.
+    struct TransferGates {
+        bool paused; // the token is paused
+        bool frozenWallet; // the sender or the recipient is frozen
+        bool beyondFreeBalance; // the amount is above the sender's balance minus its frozen tokens
+        bool recipientUnverified; // the identity registry does not verify the recipient
+        bool complianceRefuses; // the compliance refuses the transfer
+        uint256 fromBalance;
+        uint256 toBalance;
+    }
 
     /// @dev Upper bound of a minted, frozen or approved amount.
     uint256 internal constant MAX_AMOUNT = 1e24;
@@ -82,13 +96,16 @@ contract TokenHandler is Test {
     address public immutable bobRecoveryWallet;
     IIdentity public immutable bobIdentity;
 
+    /// @dev Alice, Bob, Charlie and Bob's recovery wallet.
     address[] internal actors;
 
     // ----- Ghost state -----
 
+    /// @notice The total minted and burned through the handler, counted apart from the token.
     uint256 public ghostMinted;
     uint256 public ghostBurned;
 
+    // Leak flags: each one is raised when an action succeeded that a gate should have stopped.
     bool public pausedTransferLeak; // a holder transfer succeeded while the token was paused
     bool public frozenWalletLeak; // a holder transfer succeeded from or to a frozen wallet
     bool public frozenTokensLeak; // a holder transfer spent more than the free balance
@@ -112,17 +129,6 @@ contract TokenHandler is Test {
     uint256 public callsToggleCharlie;
     uint256 public callsRecoverBob;
     uint256 public successfulTransfers;
-
-    /// @dev The gates a holder transfer must pass, read just before the transfer.
-    struct TransferGates {
-        bool paused;
-        bool frozenWallet;
-        bool beyondFreeBalance;
-        bool recipientUnverified;
-        bool complianceRefuses;
-        uint256 fromBalance;
-        uint256 toBalance;
-    }
 
     constructor(
         Token _token,
@@ -154,66 +160,73 @@ contract TokenHandler is Test {
 
     // ----- Agent transitions -----
 
+    /// @dev A mint must reach only a verified wallet, and only when the compliance allows it.
     function mint(uint256 _actorSeed, uint256 _amount) external {
         ++callsMint;
-        address to = _actor(_actorSeed);
-        _amount = bound(_amount, 0, MAX_AMOUNT);
+        address to = _pickActor(_actorSeed);
+        uint256 amount = bound(_amount, 0, MAX_AMOUNT);
         bool recipientUnverified = !identityRegistry.isVerified(to);
-        bool complianceRefuses = !compliance.canTransfer(address(0), to, _amount);
+        bool complianceRefuses = !compliance.canTransfer(address(0), to, amount);
 
         vm.prank(agent);
-        try token.mint(to, _amount) {
-            ghostMinted += _amount;
-            if (recipientUnverified) unverifiedRecipientLeak = true;
-            if (complianceRefuses) complianceLeak = true;
+        try token.mint(to, amount) {
+            ghostMinted += amount;
+            if (recipientUnverified) {
+                unverifiedRecipientLeak = true;
+            }
+            if (complianceRefuses) {
+                complianceLeak = true;
+            }
         } catch { }
     }
 
     function burn(uint256 _actorSeed, uint256 _amount) external {
         ++callsBurn;
-        address from = _actor(_actorSeed);
-        _amount = bound(_amount, 0, token.balanceOf(from));
+        address from = _pickActor(_actorSeed);
+        uint256 amount = bound(_amount, 0, token.balanceOf(from));
 
         vm.prank(agent);
-        try token.burn(from, _amount) {
-            ghostBurned += _amount;
+        try token.burn(from, amount) {
+            ghostBurned += amount;
         } catch { }
     }
 
     /// @dev Bypasses the pause, the frozen flags, the frozen tokens and the compliance, but not eligibility.
     function forcedTransfer(uint256 _fromSeed, uint256 _toSeed, uint256 _amount) external {
         ++callsForcedTransfer;
-        address from = _actor(_fromSeed);
-        address to = _actor(_toSeed);
-        _amount = bound(_amount, 0, token.balanceOf(from));
+        address from = _pickActor(_fromSeed);
+        address to = _pickActor(_toSeed);
+        uint256 amount = bound(_amount, 0, token.balanceOf(from));
         bool recipientUnverified = !identityRegistry.isVerified(to);
 
         vm.prank(agent);
-        try token.forcedTransfer(from, to, _amount) {
-            if (recipientUnverified) unverifiedRecipientLeak = true;
+        try token.forcedTransfer(from, to, amount) {
+            if (recipientUnverified) {
+                unverifiedRecipientLeak = true;
+            }
         } catch { }
     }
 
     function freezePartialTokens(uint256 _actorSeed, uint256 _amount) external {
         ++callsFreeze;
-        address user = _actor(_actorSeed);
-        _amount = bound(_amount, 0, MAX_AMOUNT);
+        address user = _pickActor(_actorSeed);
+        uint256 amount = bound(_amount, 0, MAX_AMOUNT);
         vm.prank(agent);
-        try token.freezePartialTokens(user, _amount) { } catch { }
+        try token.freezePartialTokens(user, amount) { } catch { }
     }
 
     function unfreezePartialTokens(uint256 _actorSeed, uint256 _amount) external {
         ++callsUnfreeze;
-        address user = _actor(_actorSeed);
-        _amount = bound(_amount, 0, MAX_AMOUNT);
+        address user = _pickActor(_actorSeed);
+        uint256 amount = bound(_amount, 0, MAX_AMOUNT);
         vm.prank(agent);
-        try token.unfreezePartialTokens(user, _amount) { } catch { }
+        try token.unfreezePartialTokens(user, amount) { } catch { }
     }
 
     /// @dev Freezes the wallet one time in four and unfreezes it otherwise, so that transfers keep getting through.
     function setAddressFrozen(uint256 _actorSeed, uint256 _freezeSeed) external {
         ++callsSetAddressFrozen;
-        address user = _actor(_actorSeed);
+        address user = _pickActor(_actorSeed);
         vm.prank(agent);
         token.setAddressFrozen(user, _closesTheGate(_freezeSeed));
     }
@@ -222,7 +235,9 @@ contract TokenHandler is Test {
     function setPaused(uint256 _pauseSeed) external {
         ++callsSetPaused;
         bool pause = _closesTheGate(_pauseSeed);
-        if (pause == token.paused()) return;
+        if (pause == token.paused()) {
+            return;
+        }
         vm.prank(agent);
         if (pause) {
             token.pause();
@@ -269,33 +284,37 @@ contract TokenHandler is Test {
     /// @dev The amount may exceed the free balance on purpose, so that the frozen-tokens gate is exercised.
     function transfer(uint256 _fromSeed, uint256 _toSeed, uint256 _amount) external {
         ++callsTransfer;
-        address from = _actor(_fromSeed);
-        address to = _actor(_toSeed);
-        _amount = _boundTransferAmount(from, _amount);
-        TransferGates memory gates = _readGates(from, to, _amount);
+        address from = _pickActor(_fromSeed);
+        address to = _pickActor(_toSeed);
+        uint256 amount = _boundTransferAmount(from, _amount);
+        TransferGates memory gates = _readGates(from, to, amount);
 
         vm.prank(from);
-        try token.transfer(to, _amount) returns (bool success) {
-            if (success) _recordSuccessfulTransfer(from, to, _amount, gates);
+        try token.transfer(to, amount) returns (bool success) {
+            if (success) {
+                _recordSuccessfulTransfer(from, to, amount, gates);
+            }
         } catch { }
     }
 
     function transferFrom(uint256 _fromSeed, uint256 _toSeed, uint256 _amount, uint256 _allowance) external {
         ++callsTransferFrom;
-        address from = _actor(_fromSeed);
-        address to = _actor(_toSeed);
-        _amount = _boundTransferAmount(from, _amount);
+        address from = _pickActor(_fromSeed);
+        address to = _pickActor(_toSeed);
+        uint256 amount = _boundTransferAmount(from, _amount);
         // Mostly enough allowance, sometimes too little: both paths of the allowance check get exercised.
-        _allowance = bound(_allowance, 0, _amount + MAX_AMOUNT);
+        uint256 allowance = bound(_allowance, 0, amount + MAX_AMOUNT);
         vm.prank(from);
-        token.approve(spender, _allowance);
-        TransferGates memory gates = _readGates(from, to, _amount);
+        token.approve(spender, allowance);
+        TransferGates memory gates = _readGates(from, to, amount);
 
         vm.prank(spender);
-        try token.transferFrom(from, to, _amount) returns (bool success) {
-            if (!success) return;
-            _recordSuccessfulTransfer(from, to, _amount, gates);
-            if (_amount > _allowance || token.allowance(from, spender) != _allowance - _amount) {
+        try token.transferFrom(from, to, amount) returns (bool success) {
+            if (!success) {
+                return;
+            }
+            _recordSuccessfulTransfer(from, to, amount, gates);
+            if (amount > allowance || token.allowance(from, spender) != allowance - amount) {
                 allowanceAccountingLeak = true;
             }
         } catch { }
@@ -303,17 +322,20 @@ contract TokenHandler is Test {
 
     // ----- Views used by the invariant contract -----
 
+    /// @notice The number of actors, the only wallets that can hold tokens.
     function actorCount() external view returns (uint256) {
         return actors.length;
     }
 
+    /// @notice The actor at `_index`.
     function actorAt(uint256 _index) external view returns (address) {
         return actors[_index];
     }
 
     // ----- Internals -----
 
-    function _actor(uint256 _seed) private view returns (address) {
+    /// @dev The actor that a random `_seed` picks.
+    function _pickActor(uint256 _seed) private view returns (address) {
         return actors[_seed % actors.length];
     }
 
@@ -329,6 +351,7 @@ contract TokenHandler is Test {
         return balance == 0 ? 0 : bound(_amount, 1, balance);
     }
 
+    /// @dev Reads, before a transfer, which gates are closed and the two balances.
     function _readGates(address _from, address _to, uint256 _amount) private view returns (TransferGates memory) {
         uint256 fromBalance = token.balanceOf(_from);
         return TransferGates({
@@ -342,15 +365,27 @@ contract TokenHandler is Test {
         });
     }
 
+    /// @dev Raises a leak flag for each gate that was closed before a transfer that still succeeded, and checks that
+    ///  the transfer moved exactly `_amount` (nothing moves when a wallet transfers to itself).
     function _recordSuccessfulTransfer(address _from, address _to, uint256 _amount, TransferGates memory _gates)
         private
     {
         ++successfulTransfers;
-        if (_gates.paused) pausedTransferLeak = true;
-        if (_gates.frozenWallet) frozenWalletLeak = true;
-        if (_gates.beyondFreeBalance) frozenTokensLeak = true;
-        if (_gates.recipientUnverified) unverifiedRecipientLeak = true;
-        if (_gates.complianceRefuses) complianceLeak = true;
+        if (_gates.paused) {
+            pausedTransferLeak = true;
+        }
+        if (_gates.frozenWallet) {
+            frozenWalletLeak = true;
+        }
+        if (_gates.beyondFreeBalance) {
+            frozenTokensLeak = true;
+        }
+        if (_gates.recipientUnverified) {
+            unverifiedRecipientLeak = true;
+        }
+        if (_gates.complianceRefuses) {
+            complianceLeak = true;
+        }
 
         bool selfTransfer = _from == _to;
         uint256 expectedFrom = selfTransfer ? _gates.fromBalance : _gates.fromBalance - _amount;

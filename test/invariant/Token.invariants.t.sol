@@ -48,15 +48,22 @@ import { TestModule } from "contracts/compliance/modular/modules/TestModule.sol"
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 import { TokenHandler } from "test/invariant/handlers/TokenHandler.sol";
 
-/// @title Token invariants
-/// @notice Stateful fuzzing of the token's transfer, mint, burn, freeze, pause and recovery surface, on the suite of
-///         TREXSuiteTest with a ModularCompliance whose TestModule the handler can switch to refuse every transfer.
-///         The holders are Alice and Bob (verified), Bob's recovery wallet (a management key of his identity, verified
-///         only after a recovery) and Charlie (a valid claim, registered and unregistered by the handler).
+/// @title TokenInvariants
+/// @notice Checks eleven properties of the token that must hold after any sequence of mints, burns, transfers, freezes,
+///  pauses, registrations and recoveries.
+/// @dev How an invariant test runs: Forge calls the functions of TokenHandler in random order with random arguments
+///  (256 runs of 64 calls, see foundry.toml) and, after each call, checks every `invariant_` function below. The
+///  handler records what happened in "ghost" variables and raises a leak flag when an action succeeded that should
+///  have been refused.
 ///
-/// Invariants:
+///  Starts from the suite of {TREXSuiteTest}, with a ModularCompliance whose single TestModule the handler switches
+///  between allowing and refusing every transfer. The token holders are Alice and Bob (verified), Bob's recovery
+///  wallet (a management key of his identity, verified only after a recovery) and Charlie (a valid claim, registered
+///  and unregistered by the handler).
+///
+///  Invariants:
 ///   INV-1  totalSupply == initial supply + ghost minted - ghost burned      (supply moves only by mint and burn)
-///   INV-2  Σ balanceOf(holder) == totalSupply                                (nobody outside the holders holds tokens)
+///   INV-2  sum of balanceOf(holder) == totalSupply                           (nobody else holds tokens)
 ///   INV-3  getFrozenTokens(holder) <= balanceOf(holder)                      (the free balance is never negative)
 ///   INV-4  no holder transfer succeeded while the token was paused
 ///   INV-5  no holder transfer succeeded from or to a frozen wallet
@@ -69,60 +76,19 @@ import { TokenHandler } from "test/invariant/handlers/TokenHandler.sol";
 contract TokenInvariants is StdInvariant, TREXSuiteTest {
 
     TokenHandler internal handler;
+
+    /// @dev The token's compliance, with one TestModule that the handler switches on and off.
     ModularCompliance internal compliance;
+
+    /// @dev A second wallet of Bob's, already a management key of his identity: recoveries move him between the two.
     address internal bobRecoveryWallet = makeAddr("bobRecoveryWallet");
 
     function setUp() public override {
         super.setUp();
-
-        compliance = _deployModularComplianceProxy();
-        TestModule blockingModule = _deployTestModule();
-        vm.startPrank(deployer);
-        compliance.addModule(address(blockingModule));
-        token.setCompliance(address(compliance));
-        vm.stopPrank();
-
-        // Charlie holds a valid claim but starts unregistered; Bob's recovery wallet can manage his identity.
-        _addSignedClaim(charlieIdentity, charlieWallet);
-        vm.prank(bobWallet);
-        bobIdentity.addKey(_keyHash(bobRecoveryWallet), MANAGEMENT_KEY, ECDSA_KEY_TYPE);
-
-        address[] memory actors = new address[](4);
-        actors[0] = aliceWallet;
-        actors[1] = bobWallet;
-        actors[2] = charlieWallet;
-        actors[3] = bobRecoveryWallet;
-        handler = new TokenHandler(
-            token,
-            blockingModule,
-            tokenAgent,
-            deployer,
-            anotherWallet,
-            actors,
-            charlieWallet,
-            charlieIdentity,
-            bobWallet,
-            bobRecoveryWallet,
-            bobIdentity
-        );
-
-        targetContract(address(handler));
-        bytes4[] memory selectors = new bytes4[](14);
-        selectors[0] = TokenHandler.mint.selector;
-        selectors[1] = TokenHandler.burn.selector;
-        selectors[2] = TokenHandler.forcedTransfer.selector;
-        selectors[3] = TokenHandler.freezePartialTokens.selector;
-        selectors[4] = TokenHandler.unfreezePartialTokens.selector;
-        selectors[5] = TokenHandler.setAddressFrozen.selector;
-        selectors[6] = TokenHandler.setPaused.selector;
-        selectors[7] = TokenHandler.toggleCharlieRegistration.selector;
-        selectors[8] = TokenHandler.recoverBob.selector;
-        selectors[9] = TokenHandler.setComplianceBlocking.selector;
-        selectors[10] = TokenHandler.transfer.selector;
-        selectors[11] = TokenHandler.transferFrom.selector;
-        selectors[12] = TokenHandler.transfer.selector; // holder transfers twice as likely as each agent action
-        selectors[13] = TokenHandler.transferFrom.selector;
-        targetSelector(FuzzSelector({ addr: address(handler), selectors: selectors }));
+        TestModule blockingModule = _giveTheTokenASwitchableCompliance();
+        _prepareCharlieAndBobsRecoveryWallet();
+        handler = _deployHandler(blockingModule);
+        _targetTheHandler();
     }
 
     // ----- Invariants -----
@@ -137,11 +103,11 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
 
     /// INV-2
     function invariant_holdersHoldTheWholeSupply() public view {
-        uint256 balances;
+        uint256 sumOfBalances;
         for (uint256 i = 0; i < handler.actorCount(); ++i) {
-            balances += token.balanceOf(handler.actorAt(i));
+            sumOfBalances += token.balanceOf(handler.actorAt(i));
         }
-        assertEq(balances, token.totalSupply(), "INV-2 balances do not sum to the supply");
+        assertEq(sumOfBalances, token.totalSupply(), "INV-2 balances do not sum to the supply");
     }
 
     /// INV-3
@@ -213,6 +179,72 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         console.log("compliance switch    ", handler.callsSetComplianceBlocking());
         console.log("charlie registration ", handler.callsToggleCharlie());
         console.log("recoverBob           ", handler.callsRecoverBob());
+    }
+
+    // ----- Setup steps -----
+
+    /// @dev Gives the token a ModularCompliance with one TestModule, which allows every transfer until the handler
+    ///  switches it, and returns the module.
+    function _giveTheTokenASwitchableCompliance() private returns (TestModule blockingModule) {
+        compliance = _deployModularComplianceProxy();
+        blockingModule = _deployTestModule();
+        vm.startPrank(deployer);
+        compliance.addModule(address(blockingModule));
+        token.setCompliance(address(compliance));
+        vm.stopPrank();
+    }
+
+    /// @dev Charlie gets a valid claim but stays unregistered; Bob's recovery wallet becomes a management key of his
+    ///  identity, which makes it a valid recovery wallet.
+    function _prepareCharlieAndBobsRecoveryWallet() private {
+        _addSignedClaim(charlieIdentity, charlieWallet);
+        vm.prank(bobWallet);
+        bobIdentity.addKey(_keyHash(bobRecoveryWallet), MANAGEMENT_KEY, ECDSA_KEY_TYPE);
+    }
+
+    /// @dev Deploys the handler over the suite's accounts, with Alice, Bob, Charlie and Bob's recovery wallet as the
+    ///  token holders, and `anotherWallet` as the spender of `transferFrom`.
+    function _deployHandler(TestModule _blockingModule) private returns (TokenHandler newHandler) {
+        address[] memory actors = new address[](4);
+        actors[0] = aliceWallet;
+        actors[1] = bobWallet;
+        actors[2] = charlieWallet;
+        actors[3] = bobRecoveryWallet;
+        newHandler = new TokenHandler(
+            token,
+            _blockingModule,
+            tokenAgent,
+            deployer,
+            anotherWallet,
+            actors,
+            charlieWallet,
+            charlieIdentity,
+            bobWallet,
+            bobRecoveryWallet,
+            bobIdentity
+        );
+    }
+
+    /// @dev Tells Forge to call only the handler's actions. A selector listed twice is picked twice as often: holder
+    ///  transfers come up twice as often as each agent action.
+    function _targetTheHandler() private {
+        targetContract(address(handler));
+        bytes4[] memory selectors = new bytes4[](14);
+        selectors[0] = TokenHandler.mint.selector;
+        selectors[1] = TokenHandler.burn.selector;
+        selectors[2] = TokenHandler.forcedTransfer.selector;
+        selectors[3] = TokenHandler.freezePartialTokens.selector;
+        selectors[4] = TokenHandler.unfreezePartialTokens.selector;
+        selectors[5] = TokenHandler.setAddressFrozen.selector;
+        selectors[6] = TokenHandler.setPaused.selector;
+        selectors[7] = TokenHandler.toggleCharlieRegistration.selector;
+        selectors[8] = TokenHandler.recoverBob.selector;
+        selectors[9] = TokenHandler.setComplianceBlocking.selector;
+        selectors[10] = TokenHandler.transfer.selector;
+        selectors[11] = TokenHandler.transferFrom.selector;
+        selectors[12] = TokenHandler.transfer.selector;
+        selectors[13] = TokenHandler.transferFrom.selector;
+        targetSelector(FuzzSelector({ addr: address(handler), selectors: selectors }));
     }
 
 }
