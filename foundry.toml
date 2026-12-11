@@ -15,6 +15,12 @@ evm_version = "london"
 [profile.default.fuzz]
 runs = 2000
 
+[profile.default.invariant]
+runs = 256
+depth = 64
+fail_on_revert = false
+call_override = false
+
 [profile.default.fmt]
 sort_imports = true
 contract_new_lines = true
