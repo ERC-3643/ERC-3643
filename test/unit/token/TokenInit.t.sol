@@ -87,8 +87,8 @@ contract TokenInitTest is Test {
     /// @dev Older TokenProxy versions could lose the initializer flag. The owner check refuses a second `init` there:
     ///  this test reproduces that state with an owner set and the flag still clear.
     function test_init_RevertWhen_TheTokenAlreadyHasAnOwner() public {
-        stdstore.target(address(implementation)).sig(implementation.owner.selector)
-            .checked_write(makeAddr("legacyOwner"));
+        address legacyOwner = makeAddr("legacyOwner");
+        stdstore.target(address(implementation)).sig(implementation.owner.selector).checked_write(legacyOwner);
 
         vm.expectRevert(bytes("already initialized"));
         implementation.init(identityRegistry, compliance, "Token", "TKN", 0, address(0));
