@@ -446,6 +446,19 @@ abstract contract TREXSuiteTest is Test {
         vm.stopPrank();
     }
 
+    /// @dev Gives the token a new ModularCompliance whose only module, a TestModule, refuses every transfer and every
+    ///  mint.
+    function _bindBlockingCompliance() internal {
+        ModularCompliance compliance = _deployModularComplianceProxy();
+        TestModule module = _deployTestModule();
+
+        vm.startPrank(deployer);
+        compliance.addModule(address(module));
+        token.setCompliance(address(compliance));
+        compliance.callModuleFunction(abi.encodeCall(TestModule.blockModule, (true)), address(module));
+        vm.stopPrank();
+    }
+
     /// @dev A TestModule deployed without proxy, as the module tests use it.
     function _deployTestModule() internal returns (TestModule module) {
         vm.prank(deployer);

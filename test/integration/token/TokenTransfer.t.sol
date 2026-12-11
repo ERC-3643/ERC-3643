@@ -39,46 +39,56 @@
 
 pragma solidity 0.8.17;
 
-import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
-import { TestModule } from "contracts/compliance/modular/modules/TestModule.sol";
+import { stdError } from "@forge-std/StdError.sol";
 
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
+/// @title TokenTransferTest
+/// @notice Tests the transfers investors make themselves, and the allowances behind `transferFrom`.
+/// @dev Starts from the suite of {TREXSuiteTest}: the token is unpaused, Alice and Bob are verified, Alice holds
+///  ALICE_INITIAL_BALANCE tokens and Bob BOB_INITIAL_BALANCE. `anotherWallet` is not verified, so it cannot receive
+///  tokens; in the `transferFrom` tests it is the spender Alice approves.
+///
+///  A transfer goes through, in this order: the pause, the frozen flags of both wallets, the sender's free balance
+///  (balance minus frozen tokens), the recipient's verification in the identity registry, and the compliance.
 contract TokenTransferTest is TREXSuiteTest {
 
-    /// @dev Mirror IERC20 and IToken: solc 0.8.17 cannot emit an event through its interface name.
+    /// @dev The amount most tests move. Any amount below the balances works.
+    uint256 internal constant AMOUNT = 100;
+
+    /// @dev Copies of the events of IERC20 that the tests expect. Solidity 0.8.17 cannot emit an event declared in
+    ///  another contract (`emit IERC20.Event` needs 0.8.21), so `vm.expectEmit` is given these.
     event Transfer(address indexed from, address indexed to, uint256 value);
     event Approval(address indexed owner, address indexed spender, uint256 value);
-    event TokensUnfrozen(address indexed _userAddress, uint256 _amount);
 
     // ----- approve -----
 
     function test_approve_SetsTheAllowance() public {
         vm.expectEmit(address(token));
-        emit Approval(aliceWallet, anotherWallet, 100);
+        emit Approval(aliceWallet, anotherWallet, AMOUNT);
         vm.prank(aliceWallet);
-        token.approve(anotherWallet, 100);
+        token.approve(anotherWallet, AMOUNT);
 
-        assertEq(token.allowance(aliceWallet, anotherWallet), 100, "allowance");
+        assertEq(token.allowance(aliceWallet, anotherWallet), AMOUNT, "allowance");
     }
 
     // ----- increaseAllowance -----
 
-    function test_increaseAllowance_IncreasesTheAllowance() public {
+    function test_increaseAllowance_AddsToTheAllowance() public {
         vm.startPrank(aliceWallet);
         token.approve(anotherWallet, 100);
 
         vm.expectEmit(address(token));
-        emit Approval(aliceWallet, anotherWallet, 200);
-        token.increaseAllowance(anotherWallet, 100);
+        emit Approval(aliceWallet, anotherWallet, 150);
+        token.increaseAllowance(anotherWallet, 50);
         vm.stopPrank();
 
-        assertEq(token.allowance(aliceWallet, anotherWallet), 200, "allowance");
+        assertEq(token.allowance(aliceWallet, anotherWallet), 150, "allowance");
     }
 
     // ----- decreaseAllowance -----
 
-    function test_decreaseAllowance_DecreasesTheAllowance() public {
+    function test_decreaseAllowance_SubtractsFromTheAllowance() public {
         vm.startPrank(aliceWallet);
         token.approve(anotherWallet, 150);
 
@@ -92,13 +102,23 @@ contract TokenTransferTest is TREXSuiteTest {
 
     // ----- transfer -----
 
+    function test_transfer_MovesTheTokens() public {
+        vm.expectEmit(address(token));
+        emit Transfer(aliceWallet, bobWallet, AMOUNT);
+        vm.prank(aliceWallet);
+        token.transfer(bobWallet, AMOUNT);
+
+        assertEq(token.balanceOf(aliceWallet), ALICE_INITIAL_BALANCE - AMOUNT, "balance of alice");
+        assertEq(token.balanceOf(bobWallet), BOB_INITIAL_BALANCE + AMOUNT, "balance of bob");
+    }
+
     function test_transfer_RevertWhen_TokenIsPaused() public {
         vm.prank(tokenAgent);
         token.pause();
 
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("Pausable: paused"));
-        token.transfer(bobWallet, 100);
+        token.transfer(bobWallet, AMOUNT);
     }
 
     function test_transfer_RevertWhen_RecipientIsFrozen() public {
@@ -107,7 +127,7 @@ contract TokenTransferTest is TREXSuiteTest {
 
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("wallet is frozen"));
-        token.transfer(bobWallet, 100);
+        token.transfer(bobWallet, AMOUNT);
     }
 
     function test_transfer_RevertWhen_SenderIsFrozen() public {
@@ -116,31 +136,29 @@ contract TokenTransferTest is TREXSuiteTest {
 
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("wallet is frozen"));
-        token.transfer(bobWallet, 100);
+        token.transfer(bobWallet, AMOUNT);
     }
 
     function test_transfer_RevertWhen_SenderBalanceIsTooLow() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("Insufficient Balance"));
-        token.transfer(bobWallet, balance + 1000);
+        token.transfer(bobWallet, ALICE_INITIAL_BALANCE + 1);
     }
 
-    function test_transfer_RevertWhen_SenderUnfrozenBalanceIsTooLow() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-        vm.prank(tokenAgent);
-        token.freezePartialTokens(aliceWallet, balance - 100);
+    /// @dev Frozen tokens stay in the balance but cannot be transferred.
+    function test_transfer_RevertWhen_SenderFreeBalanceIsTooLow() public {
+        uint256 freeAmount = 100;
+        _freezeAlicesTokensExcept(freeAmount);
 
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("Insufficient Balance"));
-        token.transfer(bobWallet, balance);
+        token.transfer(bobWallet, freeAmount + 1);
     }
 
     function test_transfer_RevertWhen_RecipientIsNotVerified() public {
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("Transfer not possible"));
-        token.transfer(anotherWallet, 100);
+        token.transfer(anotherWallet, AMOUNT);
     }
 
     function test_transfer_RevertWhen_TransferBreaksComplianceRules() public {
@@ -148,19 +166,12 @@ contract TokenTransferTest is TREXSuiteTest {
 
         vm.prank(aliceWallet);
         vm.expectRevert(bytes("Transfer not possible"));
-        token.transfer(bobWallet, 100);
-    }
-
-    function test_transfer_TransfersTheTokens() public {
-        vm.expectEmit(address(token));
-        emit Transfer(aliceWallet, bobWallet, 100);
-        vm.prank(aliceWallet);
-        token.transfer(bobWallet, 100);
+        token.transfer(bobWallet, AMOUNT);
     }
 
     // ----- batchTransfer -----
 
-    function test_batchTransfer_TransfersTheTokens() public {
+    function test_batchTransfer_MakesEveryTransfer() public {
         address[] memory recipients = new address[](2);
         recipients[0] = bobWallet;
         recipients[1] = bobWallet;
@@ -171,192 +182,112 @@ contract TokenTransferTest is TREXSuiteTest {
         emit Transfer(aliceWallet, bobWallet, 200);
         vm.prank(aliceWallet);
         token.batchTransfer(recipients, _uintArray(100, 200));
+
+        assertEq(token.balanceOf(bobWallet), BOB_INITIAL_BALANCE + 300, "balance of bob");
     }
 
     // ----- transferFrom -----
 
-    function test_transferFrom_RevertWhen_TokenIsPaused() public {
-        vm.prank(tokenAgent);
-        token.pause();
-
+    function test_transferFrom_MovesTheTokensAndSpendsTheAllowance() public {
         vm.prank(aliceWallet);
-        vm.expectRevert(bytes("Pausable: paused"));
-        token.transferFrom(aliceWallet, bobWallet, 100);
-    }
-
-    function test_transferFrom_RevertWhen_SenderIsFrozen() public {
-        vm.prank(tokenAgent);
-        token.setAddressFrozen(aliceWallet, true);
-
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("wallet is frozen"));
-        token.transferFrom(aliceWallet, bobWallet, 100);
-    }
-
-    function test_transferFrom_RevertWhen_RecipientIsFrozen() public {
-        vm.prank(tokenAgent);
-        token.setAddressFrozen(bobWallet, true);
-
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("wallet is frozen"));
-        token.transferFrom(aliceWallet, bobWallet, 100);
-    }
-
-    function test_transferFrom_RevertWhen_SenderBalanceIsTooLow() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("Insufficient Balance"));
-        token.transferFrom(aliceWallet, bobWallet, balance + 1000);
-    }
-
-    function test_transferFrom_RevertWhen_SenderUnfrozenBalanceIsTooLow() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-        vm.prank(tokenAgent);
-        token.freezePartialTokens(aliceWallet, balance - 100);
-
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("Insufficient Balance"));
-        token.transferFrom(aliceWallet, bobWallet, balance);
-    }
-
-    function test_transferFrom_RevertWhen_RecipientIsNotVerified() public {
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("Transfer not possible"));
-        token.transferFrom(aliceWallet, anotherWallet, 100);
-    }
-
-    function test_transferFrom_RevertWhen_TransferBreaksComplianceRules() public {
-        _bindBlockingCompliance();
-
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("Transfer not possible"));
-        token.transferFrom(aliceWallet, bobWallet, 100);
-    }
-
-    function test_transferFrom_TransfersTheTokensAndSpendsTheAllowance() public {
-        vm.prank(aliceWallet);
-        token.approve(anotherWallet, 100);
+        token.approve(anotherWallet, AMOUNT);
 
         vm.expectEmit(address(token));
-        emit Transfer(aliceWallet, bobWallet, 100);
+        emit Transfer(aliceWallet, bobWallet, AMOUNT);
         vm.prank(anotherWallet);
-        token.transferFrom(aliceWallet, bobWallet, 100);
+        token.transferFrom(aliceWallet, bobWallet, AMOUNT);
 
+        assertEq(token.balanceOf(bobWallet), BOB_INITIAL_BALANCE + AMOUNT, "balance of bob");
         assertEq(token.allowance(aliceWallet, anotherWallet), 0, "allowance");
     }
 
-    // ----- forcedTransfer -----
-
-    function test_forcedTransfer_RevertWhen_SenderIsNotAnAgent() public {
+    /// @dev The allowance is checked last, by the subtraction that spends it, which underflows.
+    function test_transferFrom_RevertWhen_AllowanceIsTooLow() public {
         vm.prank(aliceWallet);
-        vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
-        token.forcedTransfer(aliceWallet, bobWallet, 100);
+        token.approve(anotherWallet, AMOUNT - 1);
+
+        vm.prank(anotherWallet);
+        vm.expectRevert(stdError.arithmeticError);
+        token.transferFrom(aliceWallet, bobWallet, AMOUNT);
     }
 
-    function test_forcedTransfer_RevertWhen_SourceBalanceIsTooLow() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-
+    function test_transferFrom_RevertWhen_TokenIsPaused() public {
+        _approveAnotherWalletForAllOfAlicesTokens();
         vm.prank(tokenAgent);
-        vm.expectRevert(bytes("sender balance too low"));
-        token.forcedTransfer(aliceWallet, bobWallet, balance + 1000);
+        token.pause();
+
+        vm.prank(anotherWallet);
+        vm.expectRevert(bytes("Pausable: paused"));
+        token.transferFrom(aliceWallet, bobWallet, AMOUNT);
     }
 
-    function test_forcedTransfer_RevertWhen_RecipientIsNotVerified() public {
+    function test_transferFrom_RevertWhen_SenderIsFrozen() public {
+        _approveAnotherWalletForAllOfAlicesTokens();
         vm.prank(tokenAgent);
+        token.setAddressFrozen(aliceWallet, true);
+
+        vm.prank(anotherWallet);
+        vm.expectRevert(bytes("wallet is frozen"));
+        token.transferFrom(aliceWallet, bobWallet, AMOUNT);
+    }
+
+    function test_transferFrom_RevertWhen_RecipientIsFrozen() public {
+        _approveAnotherWalletForAllOfAlicesTokens();
+        vm.prank(tokenAgent);
+        token.setAddressFrozen(bobWallet, true);
+
+        vm.prank(anotherWallet);
+        vm.expectRevert(bytes("wallet is frozen"));
+        token.transferFrom(aliceWallet, bobWallet, AMOUNT);
+    }
+
+    function test_transferFrom_RevertWhen_SenderBalanceIsTooLow() public {
+        _approveAnotherWalletForAllOfAlicesTokens();
+
+        vm.prank(anotherWallet);
+        vm.expectRevert(bytes("Insufficient Balance"));
+        token.transferFrom(aliceWallet, bobWallet, ALICE_INITIAL_BALANCE + 1);
+    }
+
+    function test_transferFrom_RevertWhen_SenderFreeBalanceIsTooLow() public {
+        uint256 freeAmount = 100;
+        _approveAnotherWalletForAllOfAlicesTokens();
+        _freezeAlicesTokensExcept(freeAmount);
+
+        vm.prank(anotherWallet);
+        vm.expectRevert(bytes("Insufficient Balance"));
+        token.transferFrom(aliceWallet, bobWallet, freeAmount + 1);
+    }
+
+    function test_transferFrom_RevertWhen_RecipientIsNotVerified() public {
+        _approveAnotherWalletForAllOfAlicesTokens();
+
+        vm.prank(anotherWallet);
         vm.expectRevert(bytes("Transfer not possible"));
-        token.forcedTransfer(aliceWallet, anotherWallet, 100);
+        token.transferFrom(aliceWallet, charlieWallet, AMOUNT);
     }
 
-    function test_forcedTransfer_TransfersTheTokens_WhenTransferBreaksComplianceRules() public {
+    function test_transferFrom_RevertWhen_TransferBreaksComplianceRules() public {
+        _approveAnotherWalletForAllOfAlicesTokens();
         _bindBlockingCompliance();
 
-        vm.expectEmit(address(token));
-        emit Transfer(aliceWallet, bobWallet, 100);
-        vm.prank(tokenAgent);
-        token.forcedTransfer(aliceWallet, bobWallet, 100);
-    }
-
-    function test_forcedTransfer_UnfreezesTokens_WhenAmountExceedsTheUnfrozenBalance() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-        vm.prank(tokenAgent);
-        token.freezePartialTokens(aliceWallet, balance - 100);
-
-        vm.expectEmit(address(token));
-        emit TokensUnfrozen(aliceWallet, balance - 150);
-        vm.expectEmit(address(token));
-        emit Transfer(aliceWallet, bobWallet, balance - 50);
-        vm.prank(tokenAgent);
-        token.forcedTransfer(aliceWallet, bobWallet, balance - 50);
-
-        assertEq(token.getFrozenTokens(aliceWallet), 50, "frozen tokens");
-    }
-
-    // ----- mint -----
-
-    function test_mint_RevertWhen_SenderIsNotAnAgent() public {
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
-        token.mint(aliceWallet, 100);
-    }
-
-    function test_mint_RevertWhen_RecipientIsNotVerified() public {
-        vm.prank(tokenAgent);
-        vm.expectRevert(bytes("Identity is not verified."));
-        token.mint(anotherWallet, 100);
-    }
-
-    function test_mint_RevertWhen_MintBreaksComplianceRules() public {
-        _bindBlockingCompliance();
-
-        vm.prank(tokenAgent);
-        vm.expectRevert(bytes("Compliance not followed"));
-        token.mint(aliceWallet, 100);
-    }
-
-    // ----- burn -----
-
-    function test_burn_RevertWhen_SenderIsNotAnAgent() public {
-        vm.prank(aliceWallet);
-        vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
-        token.burn(aliceWallet, 100);
-    }
-
-    function test_burn_RevertWhen_SourceBalanceIsTooLow() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-
-        vm.prank(tokenAgent);
-        vm.expectRevert(bytes("cannot burn more than balance"));
-        token.burn(aliceWallet, balance + 1000);
-    }
-
-    function test_burn_BurnsAndUnfreezesTokens_WhenAmountExceedsTheUnfrozenBalance() public {
-        uint256 balance = token.balanceOf(aliceWallet);
-        vm.prank(tokenAgent);
-        token.freezePartialTokens(aliceWallet, balance - 100);
-
-        vm.expectEmit(address(token));
-        emit TokensUnfrozen(aliceWallet, balance - 150);
-        vm.expectEmit(address(token));
-        emit Transfer(aliceWallet, address(0), balance - 50);
-        vm.prank(tokenAgent);
-        token.burn(aliceWallet, balance - 50);
-
-        assertEq(token.getFrozenTokens(aliceWallet), 50, "frozen tokens");
+        vm.prank(anotherWallet);
+        vm.expectRevert(bytes("Transfer not possible"));
+        token.transferFrom(aliceWallet, bobWallet, AMOUNT);
     }
 
     // ----- Helpers -----
 
-    /// @dev Gives the token a ModularCompliance whose only module refuses every transfer and every mint.
-    function _bindBlockingCompliance() private {
-        ModularCompliance compliance = _deployModularComplianceProxy();
-        TestModule module = _deployTestModule();
+    /// @dev Alice lets `anotherWallet` spend all her tokens, so that the allowance is never what stops a transfer.
+    function _approveAnotherWalletForAllOfAlicesTokens() private {
+        vm.prank(aliceWallet);
+        token.approve(anotherWallet, ALICE_INITIAL_BALANCE);
+    }
 
-        vm.startPrank(deployer);
-        compliance.addModule(address(module));
-        token.setCompliance(address(compliance));
-        compliance.callModuleFunction(abi.encodeCall(TestModule.blockModule, (true)), address(module));
-        vm.stopPrank();
+    /// @dev Freezes all of Alice's tokens except `_freeAmount`, which stay free to transfer.
+    function _freezeAlicesTokensExcept(uint256 _freeAmount) private {
+        vm.prank(tokenAgent);
+        token.freezePartialTokens(aliceWallet, ALICE_INITIAL_BALANCE - _freeAmount);
     }
 
 }
