@@ -41,8 +41,9 @@ pragma solidity 0.8.17;
 
 import { Test } from "@forge-std/Test.sol";
 
-import { AgentRole } from "contracts/roles/AgentRole.sol";
+import { AgentRoleMock } from "test/integration/mocks/AgentRoleMock.sol";
 
+/// @dev AgentRole, through AgentRoleMock, which adds an entry point guarded by `onlyAgent`.
 contract AgentRoleTest is Test {
 
     /// @dev Mirror AgentRole: solc 0.8.17 cannot emit an event through its contract name.
@@ -53,11 +54,11 @@ contract AgentRoleTest is Test {
     address internal aliceWallet = makeAddr("aliceWallet");
     address internal bobWallet = makeAddr("bobWallet");
 
-    AgentRole internal agentRole;
+    AgentRoleMock internal agentRole;
 
     function setUp() public {
         vm.prank(ownerWallet);
-        agentRole = new AgentRole();
+        agentRole = new AgentRoleMock();
     }
 
     // ----- addAgent -----
@@ -123,6 +124,31 @@ contract AgentRoleTest is Test {
         vm.stopPrank();
 
         assertFalse(agentRole.isAgent(aliceWallet), "alice should no longer be an agent");
+    }
+
+    // ----- isAgent -----
+
+    function test_isAgent_RevertWhen_AccountIsTheZeroAddress() public {
+        vm.expectRevert(bytes("Roles: account is the zero address"));
+        agentRole.isAgent(address(0));
+    }
+
+    // ----- onlyAgent -----
+
+    function test_onlyAgent_RevertWhen_SenderIsNotAnAgent() public {
+        vm.prank(aliceWallet);
+        vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
+        agentRole.agentAction();
+    }
+
+    function test_onlyAgent_LetsAnAgentThrough() public {
+        vm.prank(ownerWallet);
+        agentRole.addAgent(aliceWallet);
+
+        vm.prank(aliceWallet);
+        agentRole.agentAction();
+
+        assertEq(agentRole.agentActions(), 1, "the agent action ran");
     }
 
 }
