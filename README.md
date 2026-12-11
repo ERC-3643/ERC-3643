@@ -90,7 +90,9 @@ Tests are written in Solidity, in four layers:
 
 - `test/unit` tests a contract on its own.
 - `test/integration` starts every test from a complete T-REX suite deployed by
-  `test/integration/helpers/TREXSuiteTest.sol`.
+  `test/integration/helpers/TREXSuiteTest.sol`. The test doubles in `test/integration/mocks` reach the guards a real
+  suite never triggers: an implementation without `init`, an identity registry that verifies every address, and a
+  module on each module base.
 - `test/fuzz` checks stateless properties over random inputs, 2,000 runs each: the balance, allowance and freeze
   arithmetic of the token, the gateway fees, the factory salts, the registries, and every restricted entry point
   refusing a caller without the role.
@@ -107,6 +109,10 @@ npm run coverage:report  # LCOV + HTML report, then opens it
 
 `npm run coverage` prints a terminal summary with coverage percentages. Tests, dependencies, the legacy compliance
 contracts and the test contracts in `contracts/_testContracts` are excluded from the report.
+
+The unit and integration tests alone cover every branch and every function in scope, and every line but one: forge
+never counts the loop initializer `claimTopic = 0` in `IdentityRegistry.isVerified`, although the loop condition right
+after it is evaluated on every call that reaches the loop.
 
 `npm run coverage:report` additionally writes an LCOV report to `coverage/lcov.info` for CI/CD
 integration and an HTML report to `coverage/report/index.html` for interactive viewing.
