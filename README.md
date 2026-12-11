@@ -2,7 +2,7 @@
 
 ![GitHub](https://img.shields.io/github/license/ERC-3643/ERC-3643?color=green)
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/ERC-3643/ERC-3643)
-![GitHub Workflow Status (branch)](https://img.shields.io/github/actions/workflow/status/ERC-3643/ERC-3643/publish-release.yml)
+![GitHub Workflow Status (branch)](https://img.shields.io/github/actions/workflow/status/ERC-3643/ERC-3643/test.yml?branch=main)
 ![GitHub repo size](https://img.shields.io/github/repo-size/ERC-3643/ERC-3643)
 ![GitHub Release Date](https://img.shields.io/github/release-date/ERC-3643/ERC-3643)
 
@@ -47,9 +47,95 @@ The T-REX protocol consists of several key components:
 ## Getting Started
 
 1. Clone the repository: `git clone https://github.com/ERC-3643/ERC-3643.git`
-2. Install dependencies: `npm ci`
-3. Compile the contracts: `hardhat compile`
-4. Run tests: `hardhat test`
+2. Install [Foundry](https://getfoundry.sh/) if you haven't already
+3. Install dependencies: `forge soldeer install`
+4. Compile the contracts: `forge build`
+5. Run tests: `forge test`
+
+## Development
+
+This project uses **Foundry** for development and testing.
+
+### Prerequisites
+
+- **Foundry** - Install from [getfoundry.sh](https://getfoundry.sh/)
+- **Node.js** - Only for the git hooks (`npm install` sets them up) and for publishing the npm package
+
+### Installation
+
+```bash
+# Install Foundry dependencies via Soldeer
+forge soldeer install
+```
+
+Soldeer installs OpenZeppelin Contracts 4.9.6, OpenZeppelin Contracts Upgradeable 4.9.6, ONCHAINID 2.2.1 and
+forge-std at the revisions pinned in `soldeer.lock`.
+
+### Build Commands
+
+```bash
+forge build              # Compile contracts
+forge build --sizes      # Compile and check the contract size limits
+```
+
+### Testing
+
+```bash
+forge test               # Run tests
+forge test --gas-report  # Run tests with gas report
+```
+
+Tests are written in Solidity. `test/unit` tests a contract on its own; `test/integration` starts every test from a
+complete T-REX suite deployed by `test/integration/helpers/TREXSuiteTest.sol`.
+
+### Coverage
+
+```bash
+npm run coverage         # terminal summary
+npm run coverage:report  # LCOV + HTML report, then opens it
+```
+
+`npm run coverage` prints a terminal summary with coverage percentages. Tests, dependencies, the legacy compliance
+contracts and the test contracts in `contracts/_testContracts` are excluded from the report.
+
+`npm run coverage:report` additionally writes an LCOV report to `coverage/lcov.info` for CI/CD
+integration and an HTML report to `coverage/report/index.html` for interactive viewing.
+
+**Note:** The HTML report needs `lcov` installed:
+
+```bash
+brew install lcov  # macOS
+```
+
+### Formatting and Linting
+
+```bash
+forge fmt --check        # Check the formatting of the tests (contracts/ is left as audited)
+forge lint               # Lint the contracts
+```
+
+### Flatten Contracts
+
+```bash
+forge flatten <contract-path>  # Flatten a contract
+```
+
+### Project Structure
+
+```
+├── contracts/            # Solidity contracts
+├── test/
+│   ├── unit/             # Foundry tests of a contract on its own
+│   └── integration/      # Foundry tests on a complete T-REX suite
+├── foundry.toml          # Foundry configuration
+├── soldeer.lock          # Dependency lock file
+└── docs/                 # Documentation files
+```
+
+### npm Package
+
+The package ships `contracts/` and the Foundry build in `out/`. `require('@erc3643org/erc-3643')` returns the ABI and
+bytecode of each contract, as it did with the Hardhat build.
 
 ## Documentation
 
