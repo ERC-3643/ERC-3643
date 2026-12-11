@@ -53,6 +53,8 @@ contract IdentityRegistryTest is TREXSuiteTest {
     event ClaimTopicsRegistrySet(address indexed claimTopicsRegistry);
     event IdentityStorageSet(address indexed identityStorage);
     event TrustedIssuersRegistrySet(address indexed trustedIssuersRegistry);
+    event IdentityUpdated(IIdentity indexed oldIdentity, IIdentity indexed newIdentity);
+    event CountryUpdated(address indexed investorAddress, uint16 indexed country);
 
     // ----- init -----
 
@@ -94,7 +96,25 @@ contract IdentityRegistryTest is TREXSuiteTest {
         identityRegistry.updateIdentity(address(bobIdentity), charlieIdentity);
     }
 
+    function test_updateIdentity_ReplacesTheIdentityOfTheWallet() public {
+        vm.expectEmit(address(identityRegistry));
+        emit IdentityUpdated(aliceIdentity, charlieIdentity);
+        vm.prank(tokenAgent);
+        identityRegistry.updateIdentity(aliceWallet, charlieIdentity);
+
+        assertEq(address(identityRegistry.identity(aliceWallet)), address(charlieIdentity), "identity of alice");
+    }
+
     // ----- updateCountry -----
+
+    function test_updateCountry_ReplacesTheCountryOfTheWallet() public {
+        vm.expectEmit(address(identityRegistry));
+        emit CountryUpdated(aliceWallet, 250);
+        vm.prank(tokenAgent);
+        identityRegistry.updateCountry(aliceWallet, 250);
+
+        assertEq(identityRegistry.investorCountry(aliceWallet), 250, "country of alice");
+    }
 
     function test_updateCountry_RevertWhen_SenderIsNotAnAgent() public {
         vm.prank(anotherWallet);
@@ -108,6 +128,18 @@ contract IdentityRegistryTest is TREXSuiteTest {
         vm.prank(anotherWallet);
         vm.expectRevert(bytes("AgentRole: caller does not have the Agent role"));
         identityRegistry.deleteIdentity(bobWallet);
+    }
+
+    // ----- contains / identity -----
+
+    function test_contains_ReturnsWhetherTheWalletIsRegistered() public view {
+        assertTrue(identityRegistry.contains(aliceWallet), "alice is registered");
+        assertFalse(identityRegistry.contains(charlieWallet), "charlie is not registered");
+    }
+
+    function test_identity_ReturnsTheIdentityOfTheWallet() public view {
+        assertEq(address(identityRegistry.identity(aliceWallet)), address(aliceIdentity), "identity of alice");
+        assertEq(address(identityRegistry.identity(charlieWallet)), address(0), "charlie has none");
     }
 
     // ----- registerIdentity -----
