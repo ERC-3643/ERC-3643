@@ -45,12 +45,17 @@ import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.so
 import { IdentityRegistry } from "contracts/registry/implementation/IdentityRegistry.sol";
 
 /// @title IdentityRegistryHandler
-/// @notice Registers, updates and deletes wallets through two identity registries that share one storage, picking the
-///         registry, the wallet and the identity from fixed pools. Keeps a ghost copy of what the storage should hold.
+/// @notice The actions the identity registry invariant suite performs in random order: registering, updating and
+///  deleting wallets, through either of two registries that share one storage.
+/// @dev Forge calls the external functions of this contract in random sequences. Each one picks a registry, a wallet
+///  and an identity from fixed pools with its random seeds, calls the registry as its agent, and swallows the revert
+///  if the registry refuses. On success it updates a "ghost" copy of what the shared storage should hold.
 contract IdentityRegistryHandler is Test {
 
+    /// @dev Agent of both registries.
     address public immutable agent;
 
+    /// @dev The registries, wallets and identities the handler picks from.
     IdentityRegistry[] internal registries;
     address[] internal wallets;
     IIdentity[] internal identities;
@@ -60,6 +65,7 @@ contract IdentityRegistryHandler is Test {
     /// @dev Wallet => the country the shared storage should hold for it (zero when unregistered).
     mapping(address => uint16) public ghostCountry;
 
+    // Call counters, for the call summary.
     uint256 public callsRegister;
     uint256 public callsUpdateIdentity;
     uint256 public callsUpdateCountry;
@@ -82,50 +88,58 @@ contract IdentityRegistryHandler is Test {
         }
     }
 
+    /// @dev Registers the picked wallet with the picked identity and `_country`, through the picked registry.
     function registerIdentity(uint256 _registrySeed, uint256 _walletSeed, uint256 _identitySeed, uint16 _country)
         external
     {
         ++callsRegister;
-        address wallet = _wallet(_walletSeed);
-        IIdentity identity = identities[_identitySeed % identities.length];
+        IdentityRegistry registry = _pickRegistry(_registrySeed);
+        address wallet = _pickWallet(_walletSeed);
+        IIdentity identity = _pickIdentity(_identitySeed);
 
         vm.prank(agent);
-        try _registry(_registrySeed).registerIdentity(wallet, identity, _country) {
+        try registry.registerIdentity(wallet, identity, _country) {
             ++successfulWrites;
             ghostIdentity[wallet] = identity;
             ghostCountry[wallet] = _country;
         } catch { }
     }
 
+    /// @dev Gives the picked wallet the picked identity, through the picked registry.
     function updateIdentity(uint256 _registrySeed, uint256 _walletSeed, uint256 _identitySeed) external {
         ++callsUpdateIdentity;
-        address wallet = _wallet(_walletSeed);
-        IIdentity identity = identities[_identitySeed % identities.length];
+        IdentityRegistry registry = _pickRegistry(_registrySeed);
+        address wallet = _pickWallet(_walletSeed);
+        IIdentity identity = _pickIdentity(_identitySeed);
 
         vm.prank(agent);
-        try _registry(_registrySeed).updateIdentity(wallet, identity) {
+        try registry.updateIdentity(wallet, identity) {
             ++successfulWrites;
             ghostIdentity[wallet] = identity;
         } catch { }
     }
 
+    /// @dev Gives the picked wallet `_country`, through the picked registry.
     function updateCountry(uint256 _registrySeed, uint256 _walletSeed, uint16 _country) external {
         ++callsUpdateCountry;
-        address wallet = _wallet(_walletSeed);
+        IdentityRegistry registry = _pickRegistry(_registrySeed);
+        address wallet = _pickWallet(_walletSeed);
 
         vm.prank(agent);
-        try _registry(_registrySeed).updateCountry(wallet, _country) {
+        try registry.updateCountry(wallet, _country) {
             ++successfulWrites;
             ghostCountry[wallet] = _country;
         } catch { }
     }
 
+    /// @dev Unregisters the picked wallet, through the picked registry.
     function deleteIdentity(uint256 _registrySeed, uint256 _walletSeed) external {
         ++callsDelete;
-        address wallet = _wallet(_walletSeed);
+        IdentityRegistry registry = _pickRegistry(_registrySeed);
+        address wallet = _pickWallet(_walletSeed);
 
         vm.prank(agent);
-        try _registry(_registrySeed).deleteIdentity(wallet) {
+        try registry.deleteIdentity(wallet) {
             ++successfulWrites;
             delete ghostIdentity[wallet];
             delete ghostCountry[wallet];
@@ -134,30 +148,41 @@ contract IdentityRegistryHandler is Test {
 
     // ----- Views used by the invariant contract -----
 
+    /// @notice The number of wallets in the pool.
     function walletCount() external view returns (uint256) {
         return wallets.length;
     }
 
+    /// @notice The pool wallet at `_index`.
     function walletAt(uint256 _index) external view returns (address) {
         return wallets[_index];
     }
 
+    /// @notice The number of registries.
     function registryCount() external view returns (uint256) {
         return registries.length;
     }
 
+    /// @notice The registry at `_index`.
     function registryAt(uint256 _index) external view returns (IdentityRegistry) {
         return registries[_index];
     }
 
     // ----- Internals -----
 
-    function _registry(uint256 _seed) private view returns (IdentityRegistry) {
+    /// @dev The registry that a random `_seed` picks.
+    function _pickRegistry(uint256 _seed) private view returns (IdentityRegistry) {
         return registries[_seed % registries.length];
     }
 
-    function _wallet(uint256 _seed) private view returns (address) {
+    /// @dev The pool wallet that a random `_seed` picks.
+    function _pickWallet(uint256 _seed) private view returns (address) {
         return wallets[_seed % wallets.length];
+    }
+
+    /// @dev The pool identity that a random `_seed` picks.
+    function _pickIdentity(uint256 _seed) private view returns (IIdentity) {
+        return identities[_seed % identities.length];
     }
 
 }
