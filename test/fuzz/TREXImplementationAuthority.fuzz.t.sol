@@ -43,9 +43,13 @@ import { ITREXImplementationAuthority } from "contracts/proxy/authority/ITREXImp
 
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
-/// @title TREXImplementationAuthority property fuzzing
-/// @notice A version is a key: once added it cannot be overwritten, only an added version can be used, and the
-///         implementation getters always answer for the version in use.
+/// @title TREXImplementationAuthorityFuzzTest
+/// @notice Checks that a version number is a key on the reference authority: once added, a version cannot be
+///  overwritten; only an added version can be used; and the implementation getters always answer for the version in
+///  use.
+/// @dev Each test takes random inputs from Forge and runs 2,000 times. Starts from the suite of {TREXSuiteTest}: the
+///  reference authority, owned by `deployer`, serves version 4.0.0. The authority stores implementation addresses
+///  without calling them, so any non-zero address works.
 contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
 
     function testFuzz_addAndUseTREXVersion_ServesTheImplementationsOfTheVersionInUse(
@@ -54,8 +58,8 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
         uint8 _patch,
         address[6] memory _addresses
     ) public {
-        vm.assume(!_isVersion400(_major, _minor, _patch));
-        _assumeAllSet(_addresses);
+        vm.assume(!_isSuiteVersion(_major, _minor, _patch));
+        _assumeNoZeroAddress(_addresses);
         ITREXImplementationAuthority.TREXContracts memory contracts = _toContracts(_addresses);
 
         vm.prank(deployer);
@@ -77,8 +81,8 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
         uint8 _patch,
         address[6] memory _addresses
     ) public {
-        vm.assume(!_isVersion400(_major, _minor, _patch));
-        _assumeAllSet(_addresses);
+        vm.assume(!_isSuiteVersion(_major, _minor, _patch));
+        _assumeNoZeroAddress(_addresses);
         ITREXImplementationAuthority.TREXContracts memory contracts = _toContracts(_addresses);
         vm.startPrank(deployer);
         trexImplementationAuthority.addTREXVersion(_version(_major, _minor, _patch), contracts);
@@ -94,9 +98,9 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
         uint256 _missing
     ) public {
         vm.assume(_patch != 0);
-        _missing = bound(_missing, 0, 5);
-        _assumeAllSet(_addresses);
-        _addresses[_missing] = address(0);
+        uint256 missing = bound(_missing, 0, 5);
+        _assumeNoZeroAddress(_addresses);
+        _addresses[missing] = address(0);
 
         vm.prank(deployer);
         vm.expectRevert(bytes("invalid argument - zero address"));
@@ -106,7 +110,7 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
     function testFuzz_useTREXVersion_RevertWhen_TheVersionWasNeverAdded(uint8 _major, uint8 _minor, uint8 _patch)
         public
     {
-        vm.assume(!_isVersion400(_major, _minor, _patch));
+        vm.assume(!_isSuiteVersion(_major, _minor, _patch));
 
         vm.prank(deployer);
         vm.expectRevert(bytes("invalid argument - non existing version"));
@@ -115,13 +119,15 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
 
     // ----- Helpers -----
 
-    function _assumeAllSet(address[6] memory _addresses) private pure {
-        for (uint256 i = 0; i < 6; ++i) {
+    /// @dev Discards the address sets with a zero address: a version needs all six implementations.
+    function _assumeNoZeroAddress(address[6] memory _addresses) private pure {
+        for (uint256 i = 0; i < _addresses.length; ++i) {
             vm.assume(_addresses[i] != address(0));
         }
     }
 
-    function _isVersion400(uint8 _major, uint8 _minor, uint8 _patch) private pure returns (bool) {
+    /// @dev Whether the version number is 4.0.0, the version the suite already published.
+    function _isSuiteVersion(uint8 _major, uint8 _minor, uint8 _patch) private pure returns (bool) {
         return _major == 4 && _minor == 0 && _patch == 0;
     }
 
@@ -141,6 +147,7 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
         });
     }
 
+    /// @dev Asserts that the version in use is `_major`.`_minor`.`_patch`.
     function _assertCurrentVersion(uint8 _major, uint8 _minor, uint8 _patch) private view {
         ITREXImplementationAuthority.Version memory current = trexImplementationAuthority.getCurrentVersion();
         assertEq(current.major, _major, "major");
@@ -148,6 +155,7 @@ contract TREXImplementationAuthorityFuzzTest is TREXSuiteTest {
         assertEq(current.patch, _patch, "patch");
     }
 
+    /// @dev Asserts that each implementation getter returns the matching address of `_contracts`.
     function _assertServes(ITREXImplementationAuthority.TREXContracts memory _contracts) private view {
         assertEq(trexImplementationAuthority.getTokenImplementation(), _contracts.tokenImplementation, "token");
         assertEq(trexImplementationAuthority.getCTRImplementation(), _contracts.ctrImplementation, "CTR");
