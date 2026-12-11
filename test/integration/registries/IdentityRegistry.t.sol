@@ -219,6 +219,24 @@ contract IdentityRegistryTest is TREXSuiteTest {
         assertTrue(identityRegistry.isVerified(charlieWallet), "no topic is required any more");
     }
 
+    /// @dev Every required topic is checked in turn: a valid claim for the first topic is not enough.
+    function test_isVerified_RequiresAClaimForEachRequiredTopic() public {
+        uint256 secondTopic = uint256(keccak256("SECOND_CLAIM_TOPIC"));
+        vm.startPrank(deployer);
+        claimTopicsRegistry.addClaimTopic(secondTopic);
+        trustedIssuersRegistry.updateIssuerClaimTopics(claimIssuerContract, _uintArray(CLAIM_TOPIC, secondTopic));
+        vm.stopPrank();
+
+        assertFalse(identityRegistry.isVerified(aliceWallet), "alice holds no claim for the second topic");
+
+        bytes memory data = "second claim";
+        bytes memory signature = _signClaim(claimIssuerSigningKey, address(aliceIdentity), secondTopic, data);
+        vm.prank(aliceWallet);
+        aliceIdentity.addClaim(secondTopic, ECDSA_CLAIM_SCHEME, address(claimIssuerContract), signature, data, "");
+
+        assertTrue(identityRegistry.isVerified(aliceWallet), "alice holds a claim for both topics");
+    }
+
     function test_isVerified_ReturnsFalse_WhenNoIssuerIsTrustedForARequiredTopic() public {
         assertTrue(identityRegistry.isVerified(aliceWallet), "alice is verified at setup");
 
