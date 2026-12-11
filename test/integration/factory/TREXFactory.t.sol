@@ -44,6 +44,7 @@ import { IdFactory } from "@onchain-id/solidity/contracts/factory/IdFactory.sol"
 
 import { TestModule } from "contracts/compliance/modular/modules/TestModule.sol";
 import { ITREXFactory } from "contracts/factory/ITREXFactory.sol";
+import { TREXImplementationAuthority } from "contracts/proxy/authority/TREXImplementationAuthority.sol";
 import { Token } from "contracts/token/Token.sol";
 
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
@@ -57,6 +58,7 @@ contract TREXFactoryTest is TREXSuiteTest {
     event Deployed(address indexed _addr);
     event TokenLinked(address indexed token, address indexed identity);
     event IdFactorySet(address _idFactory);
+    event ImplementationAuthoritySet(address _implementationAuthority);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
     string internal constant SALT = "salt";
@@ -177,12 +179,53 @@ contract TREXFactoryTest is TREXSuiteTest {
         trexFactory.deployTREXSuite(SALT, tokenDetails, claimDetails);
     }
 
+    /// @dev A contract the factory deploys with CREATE2 reverts in its constructor (here the token proxy, on 19
+    ///  decimals): CREATE2 returns no contract and the factory reverts without data.
+    function test_deployTREXSuite_RevertWhen_AContractOfTheSuiteFailsToDeploy() public {
+        ITREXFactory.TokenDetails memory details = _defaultTokenDetails(deployer);
+        details.decimals = 19;
+        ITREXFactory.ClaimDetails memory claimDetails = _noClaims();
+
+        vm.prank(deployer);
+        vm.expectRevert(bytes(""));
+        trexFactory.deployTREXSuite(SALT, details, claimDetails);
+    }
+
     // ----- getToken -----
 
     function test_getToken_ReturnsTheTokenDeployedWithTheSalt() public {
         address deployedToken = _deploySuiteAndReadToken(_defaultTokenDetails(deployer));
 
         assertEq(trexFactory.getToken(SALT), deployedToken, "token deployed with the salt");
+    }
+
+    // ----- setImplementationAuthority -----
+
+    function test_setImplementationAuthority_RevertWhen_AuthorityIsTheZeroAddress() public {
+        vm.prank(deployer);
+        vm.expectRevert(bytes("invalid argument - zero address"));
+        trexFactory.setImplementationAuthority(address(0));
+    }
+
+    function test_setImplementationAuthority_RevertWhen_AuthorityHasNoImplementations() public {
+        TREXImplementationAuthority emptyAuthority = new TREXImplementationAuthority(true, address(0), address(0));
+
+        vm.prank(deployer);
+        vm.expectRevert(bytes("invalid Implementation Authority"));
+        trexFactory.setImplementationAuthority(address(emptyAuthority));
+    }
+
+    function test_setImplementationAuthority_SetsTheAuthority() public {
+        vm.startPrank(deployer);
+        TREXImplementationAuthority newAuthority = new TREXImplementationAuthority(true, address(0), address(0));
+        newAuthority.addAndUseTREXVersion(_version(4, 0, 0), _implementations());
+
+        vm.expectEmit(address(trexFactory));
+        emit ImplementationAuthoritySet(address(newAuthority));
+        trexFactory.setImplementationAuthority(address(newAuthority));
+        vm.stopPrank();
+
+        assertEq(trexFactory.getImplementationAuthority(), address(newAuthority), "implementation authority");
     }
 
     // ----- setIdFactory -----
