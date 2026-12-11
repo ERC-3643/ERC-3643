@@ -47,6 +47,8 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
 
     /// @dev Mirrors IIdentityRegistryStorage: solc 0.8.17 cannot emit an event through its interface name.
     event IdentityRegistryUnbound(address indexed identityRegistry);
+    event IdentityModified(IIdentity indexed oldIdentity, IIdentity indexed newIdentity);
+    event CountryModified(address indexed investorAddress, uint16 indexed country);
 
     // ----- init -----
 
@@ -119,7 +121,29 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         identityRegistryStorage.modifyStoredIdentity(charlieWallet, charlieIdentity);
     }
 
+    function test_modifyStoredIdentity_ReplacesTheStoredIdentity() public {
+        _makeTokenAgentStorageAgent();
+
+        vm.expectEmit(address(identityRegistryStorage));
+        emit IdentityModified(aliceIdentity, charlieIdentity);
+        vm.prank(tokenAgent);
+        identityRegistryStorage.modifyStoredIdentity(aliceWallet, charlieIdentity);
+
+        assertEq(address(identityRegistryStorage.storedIdentity(aliceWallet)), address(charlieIdentity), "identity");
+    }
+
     // ----- modifyStoredInvestorCountry -----
+
+    function test_modifyStoredInvestorCountry_ReplacesTheStoredCountry() public {
+        _makeTokenAgentStorageAgent();
+
+        vm.expectEmit(address(identityRegistryStorage));
+        emit CountryModified(aliceWallet, 250);
+        vm.prank(tokenAgent);
+        identityRegistryStorage.modifyStoredInvestorCountry(aliceWallet, 250);
+
+        assertEq(identityRegistryStorage.storedInvestorCountry(aliceWallet), 250, "country");
+    }
 
     function test_modifyStoredInvestorCountry_RevertWhen_SenderIsNotAnAgent() public {
         vm.prank(anotherWallet);
