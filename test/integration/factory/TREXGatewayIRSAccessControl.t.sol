@@ -139,6 +139,14 @@ contract TREXGatewayIRSAccessControlTest is TREXSuiteTest {
         gateway.authorizeIRSUsage(irs, bobWallet);
     }
 
+    function test_authorizeIRSUsage_RevertWhen_TheTokenOwnerIsTheZeroAddress() public {
+        address irs = _deployAliceToken();
+
+        vm.prank(aliceWallet);
+        vm.expectRevert(ZeroAddress.selector);
+        gateway.authorizeIRSUsage(irs, address(0));
+    }
+
     function test_authorizeIRSUsage_LetsTheTokenOwnerReuseTheIRSUntilRevoked() public {
         address irs = _deployAliceToken();
 
@@ -256,6 +264,16 @@ contract TREXGatewayIRSAccessControlTest is TREXSuiteTest {
 
         _deployThroughGateway(bobWallet, "BobToken", legacyIrs);
         assertEq(_irsOf(bobWallet, "BobToken"), legacyIrs, "bob's token uses the registered IRS");
+    }
+
+    function test_registerIRS_RevertWhen_AnArgumentIsTheZeroAddress() public {
+        vm.startPrank(deployer);
+        vm.expectRevert(ZeroAddress.selector);
+        gateway.registerIRS(address(0), bobWallet);
+
+        vm.expectRevert(ZeroAddress.selector);
+        gateway.registerIRS(address(identityRegistryStorage), address(0));
+        vm.stopPrank();
     }
 
     // ----- isIRSUsageAuthorized -----
