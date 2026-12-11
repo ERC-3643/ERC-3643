@@ -1,55 +1,74 @@
+const path = require('path');
+
+/**
+ * Reads the Foundry artifact of `contractName`, compiled from `sourceName`, and returns it in the shape this
+ * package has always exported (bytecode as hex strings, as in a Hardhat artifact).
+ */
+function artifact(sourceName, contractName) {
+  const { abi, bytecode, deployedBytecode } = require(`./out/${path.basename(sourceName)}/${contractName}.json`);
+  return {
+    contractName,
+    sourceName,
+    abi,
+    bytecode: bytecode.object,
+    deployedBytecode: deployedBytecode.object,
+    linkReferences: bytecode.linkReferences,
+    deployedLinkReferences: deployedBytecode.linkReferences,
+  };
+}
+
 // Token
-const IToken = require('./artifacts/contracts/token/IToken.sol/IToken.json');
-const Token = require('./artifacts/contracts/token/Token.sol/Token.json');
-const TokenStorage = require('./artifacts/contracts/token/TokenStorage.sol/TokenStorage.json');
+const IToken = artifact('contracts/token/IToken.sol', 'IToken');
+const Token = artifact('contracts/token/Token.sol', 'Token');
+const TokenStorage = artifact('contracts/token/TokenStorage.sol', 'TokenStorage');
 // Roles
-const AgentRole = require('./artifacts/contracts/roles/AgentRole.sol/AgentRole.json');
-const AgentRoleUpgradeable = require('./artifacts/contracts/roles/AgentRoleUpgradeable.sol/AgentRoleUpgradeable.json');
-const Roles = require('./artifacts/contracts/roles/Roles.sol/Roles.json');
+const AgentRole = artifact('contracts/roles/AgentRole.sol', 'AgentRole');
+const AgentRoleUpgradeable = artifact('contracts/roles/AgentRoleUpgradeable.sol', 'AgentRoleUpgradeable');
+const Roles = artifact('contracts/roles/Roles.sol', 'Roles');
 // registry
-const IClaimTopicsRegistry = require('./artifacts/contracts/registry/interface/IClaimTopicsRegistry.sol/IClaimTopicsRegistry.json');
-const ClaimTopicsRegistry = require('./artifacts/contracts/registry/implementation/ClaimTopicsRegistry.sol/ClaimTopicsRegistry.json');
-const IIdentityRegistry = require('./artifacts/contracts/registry/interface/IIdentityRegistry.sol/IIdentityRegistry.json');
-const IdentityRegistry = require('./artifacts/contracts/registry/implementation/IdentityRegistry.sol/IdentityRegistry.json');
-const IIdentityRegistryStorage = require('./artifacts/contracts/registry/interface/IIdentityRegistryStorage.sol/IIdentityRegistryStorage.json');
-const IdentityRegistryStorage = require('./artifacts/contracts/registry/implementation/IdentityRegistryStorage.sol/IdentityRegistryStorage.json');
-const ITrustedIssuersRegistry = require('./artifacts/contracts/registry/interface/ITrustedIssuersRegistry.sol/ITrustedIssuersRegistry.json');
-const TrustedIssuersRegistry = require('./artifacts/contracts/registry/implementation/TrustedIssuersRegistry.sol/TrustedIssuersRegistry.json');
+const IClaimTopicsRegistry = artifact('contracts/registry/interface/IClaimTopicsRegistry.sol', 'IClaimTopicsRegistry');
+const ClaimTopicsRegistry = artifact('contracts/registry/implementation/ClaimTopicsRegistry.sol', 'ClaimTopicsRegistry');
+const IIdentityRegistry = artifact('contracts/registry/interface/IIdentityRegistry.sol', 'IIdentityRegistry');
+const IdentityRegistry = artifact('contracts/registry/implementation/IdentityRegistry.sol', 'IdentityRegistry');
+const IIdentityRegistryStorage = artifact('contracts/registry/interface/IIdentityRegistryStorage.sol', 'IIdentityRegistryStorage');
+const IdentityRegistryStorage = artifact('contracts/registry/implementation/IdentityRegistryStorage.sol', 'IdentityRegistryStorage');
+const ITrustedIssuersRegistry = artifact('contracts/registry/interface/ITrustedIssuersRegistry.sol', 'ITrustedIssuersRegistry');
+const TrustedIssuersRegistry = artifact('contracts/registry/implementation/TrustedIssuersRegistry.sol', 'TrustedIssuersRegistry');
 // registry/Storage
-const CTRStorage = require('./artifacts/contracts/registry/storage/CTRStorage.sol/CTRStorage.json');
-const IRSStorage = require('./artifacts/contracts/registry/storage/IRSStorage.sol/IRSStorage.json');
-const IRStorage = require('./artifacts/contracts/registry/storage/IRStorage.sol/IRStorage.json');
-const TIRStorage = require('./artifacts/contracts/registry/storage/TIRStorage.sol/TIRStorage.json');
+const CTRStorage = artifact('contracts/registry/storage/CTRStorage.sol', 'CTRStorage');
+const IRSStorage = artifact('contracts/registry/storage/IRSStorage.sol', 'IRSStorage');
+const IRStorage = artifact('contracts/registry/storage/IRStorage.sol', 'IRStorage');
+const TIRStorage = artifact('contracts/registry/storage/TIRStorage.sol', 'TIRStorage');
 // proxy
-const IProxy = require('./artifacts/contracts/proxy/interface/IProxy.sol/IProxy.json');
-const AbstractProxy = require('./artifacts/contracts/proxy/AbstractProxy.sol/AbstractProxy.json');
-const ClaimTopicsRegistryProxy = require('./artifacts/contracts/proxy/ClaimTopicsRegistryProxy.sol/ClaimTopicsRegistryProxy.json');
-const IdentityRegistryProxy = require('./artifacts/contracts/proxy/IdentityRegistryProxy.sol/IdentityRegistryProxy.json');
-const IdentityRegistryStorageProxy = require('./artifacts/contracts/proxy/IdentityRegistryStorageProxy.sol/IdentityRegistryStorageProxy.json');
-const ModularComplianceProxy = require('./artifacts/contracts/proxy/ModularComplianceProxy.sol/ModularComplianceProxy.json');
-const TokenProxy = require('./artifacts/contracts/proxy/TokenProxy.sol/TokenProxy.json');
-const TrustedIssuersRegistryProxy = require('./artifacts/contracts/proxy/TrustedIssuersRegistryProxy.sol/TrustedIssuersRegistryProxy.json');
+const IProxy = artifact('contracts/proxy/interface/IProxy.sol', 'IProxy');
+const AbstractProxy = artifact('contracts/proxy/AbstractProxy.sol', 'AbstractProxy');
+const ClaimTopicsRegistryProxy = artifact('contracts/proxy/ClaimTopicsRegistryProxy.sol', 'ClaimTopicsRegistryProxy');
+const IdentityRegistryProxy = artifact('contracts/proxy/IdentityRegistryProxy.sol', 'IdentityRegistryProxy');
+const IdentityRegistryStorageProxy = artifact('contracts/proxy/IdentityRegistryStorageProxy.sol', 'IdentityRegistryStorageProxy');
+const ModularComplianceProxy = artifact('contracts/proxy/ModularComplianceProxy.sol', 'ModularComplianceProxy');
+const TokenProxy = artifact('contracts/proxy/TokenProxy.sol', 'TokenProxy');
+const TrustedIssuersRegistryProxy = artifact('contracts/proxy/TrustedIssuersRegistryProxy.sol', 'TrustedIssuersRegistryProxy');
 // proxy/authority
-const IAFactory = require('./artifacts/contracts/proxy/authority/IAFactory.sol/IAFactory.json');
-const IIAFactory = require('./artifacts/contracts/proxy/authority/IIAFactory.sol/IIAFactory.json');
-const ITREXImplementationAuthority = require('./artifacts/contracts/proxy/authority/ITREXImplementationAuthority.sol/ITREXImplementationAuthority.json');
-const TREXImplementationAuthority = require('./artifacts/contracts/proxy/authority/TREXImplementationAuthority.sol/TREXImplementationAuthority.json');
+const IAFactory = artifact('contracts/proxy/authority/IAFactory.sol', 'IAFactory');
+const IIAFactory = artifact('contracts/proxy/authority/IIAFactory.sol', 'IIAFactory');
+const ITREXImplementationAuthority = artifact('contracts/proxy/authority/ITREXImplementationAuthority.sol', 'ITREXImplementationAuthority');
+const TREXImplementationAuthority = artifact('contracts/proxy/authority/TREXImplementationAuthority.sol', 'TREXImplementationAuthority');
 // factory
-const ITREXFactory = require('./artifacts/contracts/factory/ITREXFactory.sol/ITREXFactory.json');
-const TREXFactory = require('./artifacts/contracts/factory/TREXFactory.sol/TREXFactory.json');
+const ITREXFactory = artifact('contracts/factory/ITREXFactory.sol', 'ITREXFactory');
+const TREXFactory = artifact('contracts/factory/TREXFactory.sol', 'TREXFactory');
 // gateway
-const ITREXGateway = require('./artifacts/contracts/factory/ITREXGateway.sol/ITREXGateway.json');
-const TREXGateway = require('./artifacts/contracts/factory/TREXGateway.sol/TREXGateway.json');
+const ITREXGateway = artifact('contracts/factory/ITREXGateway.sol', 'ITREXGateway');
+const TREXGateway = artifact('contracts/factory/TREXGateway.sol', 'TREXGateway');
 // compliance
-const IModularCompliance = require('./artifacts/contracts/compliance/modular/IModularCompliance.sol/IModularCompliance.json');
-const MCStorage = require('./artifacts/contracts/compliance/modular/MCStorage.sol/MCStorage.json');
-const ModularCompliance = require('./artifacts/contracts/compliance/modular/ModularCompliance.sol/ModularCompliance.json');
+const IModularCompliance = artifact('contracts/compliance/modular/IModularCompliance.sol', 'IModularCompliance');
+const MCStorage = artifact('contracts/compliance/modular/MCStorage.sol', 'MCStorage');
+const ModularCompliance = artifact('contracts/compliance/modular/ModularCompliance.sol', 'ModularCompliance');
 // compliance/modular/modules
-const IModule = require('./artifacts/contracts/compliance/modular/modules/IModule.sol/IModule.json');
-const AbstractModule = require('./artifacts/contracts/compliance/modular/modules/AbstractModule.sol/AbstractModule.json');
-const AbstractModuleUpgradeable = require('./artifacts/contracts/compliance/modular/modules/AbstractModuleUpgradeable.sol/AbstractModuleUpgradeable.json');
-const ModuleProxy = require('./artifacts/contracts/compliance/modular/modules/ModuleProxy.sol/ModuleProxy.json');
-const TestModule = require('./artifacts/contracts/compliance/modular/modules/TestModule.sol/TestModule.json');
+const IModule = artifact('contracts/compliance/modular/modules/IModule.sol', 'IModule');
+const AbstractModule = artifact('contracts/compliance/modular/modules/AbstractModule.sol', 'AbstractModule');
+const AbstractModuleUpgradeable = artifact('contracts/compliance/modular/modules/AbstractModuleUpgradeable.sol', 'AbstractModuleUpgradeable');
+const ModuleProxy = artifact('contracts/compliance/modular/modules/ModuleProxy.sol', 'ModuleProxy');
+const TestModule = artifact('contracts/compliance/modular/modules/TestModule.sol', 'TestModule');
 
 module.exports = {
   contracts: {
