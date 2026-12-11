@@ -52,10 +52,14 @@ import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 import { ImplementationWithoutInit } from "test/integration/mocks/ImplementationWithoutInit.sol";
 import { SingleImplementationAuthority } from "test/integration/mocks/SingleImplementationAuthority.sol";
 
-/// @dev The constructors of the six T-REX proxies and AbstractProxy.setImplementationAuthority.
+/// @title ProxiesTest
+/// @notice Tests the checks in the constructors of the six T-REX proxies, and AbstractProxy.setImplementationAuthority.
+/// @dev A T-REX proxy does not store its implementation: it stores an implementation authority and asks it for the
+///  implementation on every call. Its constructor checks its arguments, stores the authority, then calls `init` on
+///  the implementation. Starts from the suite of {TREXSuiteTest}, whose contracts sit behind such proxies.
 contract ProxiesTest is TREXSuiteTest {
 
-    /// @dev Authority whose implementations have no `init`: every proxy built on it fails to initialize.
+    /// @dev An authority whose implementation has no `init`: every proxy built on it fails to initialize.
     address internal brokenAuthority;
 
     function setUp() public override {
