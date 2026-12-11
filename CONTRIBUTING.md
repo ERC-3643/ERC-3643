@@ -44,6 +44,18 @@ Great Bug Reports tend to have:
 
 We use Foundry's built-in linting and formatting tools for Solidity code. Linting is automatically enabled on build (`forge build`) and you can manually run `forge lint` to check your code. Tests are formatted with `forge fmt`; the contracts in `contracts/` keep the layout they were audited with and are left out of it. Make sure your code follows the style guide and passes all linting checks.
 
+### Writing tests
+
+Tests are read far more often than they are written, often by someone new to the protocol. Write them so that a junior developer can follow each one without help:
+
+- Start each test contract with `@title`, `@notice` (what it tests) and `@dev` (the starting state, and anything the reader needs to know about the setup).
+- Group tests in sections per function (`// ----- transfer -----`), the successful cases first, then the reverts.
+- Name tests `test_<function>_<Outcome>`, `test_<function>_RevertWhen_<Condition>`, `testFuzz_<function>_<Property>` and `invariant_<property>`.
+- Use full words for every name, and name every number that means something: a protocol limit (`MAX_MODULES`), an amount a test reuses (`AMOUNT`), a computed value (`shortfall`).
+- In fuzz tests, keep the fuzzed parameter as it is and give its bounded value a name of its own: `uint256 amount = bound(_amount, 1, balance);`.
+- Give every assertion a message that says what was expected.
+- Put test-only contracts in `test/integration/mocks`, each with a header that says which check it lets the tests reach.
+
 ## Commit Messages
 
 We use [Gitmoji](https://gitmoji.dev/) for commit messages: the emoji identifies the purpose of a

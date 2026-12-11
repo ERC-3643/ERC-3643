@@ -90,7 +90,8 @@ Tests are written in Solidity, in four layers:
 
 - `test/unit` tests a contract on its own.
 - `test/integration` starts every test from a complete T-REX suite deployed by
-  `test/integration/helpers/TREXSuiteTest.sol`. The test doubles in `test/integration/mocks` reach the guards a real
+  `test/integration/helpers/TREXSuiteTest.sol`; the gateway tests add a gateway in front of the factory with
+  `TREXGatewayTestBase.sol`, next to it. The test doubles in `test/integration/mocks` reach the guards a real
   suite never triggers: an implementation without `init`, an identity registry that verifies every address, and a
   module on each module base.
 - `test/fuzz` checks stateless properties over random inputs, 2,000 runs each: the balance, allowance and freeze
@@ -99,6 +100,9 @@ Tests are written in Solidity, in four layers:
 - `test/invariant` runs stateful campaigns, 256 runs of 64 random calls, driven by the handlers in
   `test/invariant/handlers`: the token with its pause, freeze, eligibility and compliance gates and wallet recovery,
   the module set of a compliance, the trusted issuers registry, and two identity registries sharing one storage.
+
+Each test contract opens with a header that says what it tests and from which state, and the conventions for new tests
+are in [CONTRIBUTING.md](CONTRIBUTING.md#writing-tests).
 
 ### Coverage
 
