@@ -39,10 +39,15 @@
 
 pragma solidity 0.8.17;
 
-/// @dev An identity registry that verifies every address, the zero address included. The suite's registry never
-///  verifies the zero address, so the token's own zero-address guards can only be reached behind this stand-in.
+/// @title PermissiveIdentityRegistry
+/// @notice An identity registry that verifies every address, the zero address included.
+/// @dev The token asks its identity registry whether the recipient is verified before its own ERC-20 checks run. The
+///  suite's registry never verifies the zero address, so a transfer or a mint to the zero address stops there. Behind
+///  this stand-in, the token's own "ERC20: ... zero address" checks are reached. It implements only `isVerified`, the
+///  one function the token calls on those paths.
 contract PermissiveIdentityRegistry {
 
+    /// @dev Every address is verified.
     function isVerified(address) external pure returns (bool) {
         return true;
     }

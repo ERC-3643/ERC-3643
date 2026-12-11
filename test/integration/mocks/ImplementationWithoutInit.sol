@@ -39,5 +39,8 @@
 
 pragma solidity 0.8.17;
 
-/// @dev An implementation with no function at all: the `init` call a T-REX proxy makes in its constructor reverts.
+/// @title ImplementationWithoutInit
+/// @notice An implementation with no function at all.
+/// @dev Every T-REX proxy calls `init` on its implementation from its constructor. On this contract the call reverts,
+///  so the proxy constructor fails with "Initialization failed.".
 contract ImplementationWithoutInit { }

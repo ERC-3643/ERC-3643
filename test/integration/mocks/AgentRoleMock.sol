@@ -41,11 +41,16 @@ pragma solidity 0.8.17;
 
 import { AgentRole } from "contracts/roles/AgentRole.sol";
 
-/// @dev Exposes the `onlyAgent` modifier of AgentRole, which no contract of the suite uses.
+/// @title AgentRoleMock
+/// @notice AgentRole with one entry point guarded by `onlyAgent`.
+/// @dev No contract of the suite inherits the non-upgradeable AgentRole, so its `onlyAgent` modifier can only be
+///  tested through a contract like this one.
 contract AgentRoleMock is AgentRole {
 
+    /// @notice How many times an agent called {agentAction}.
     uint256 public agentActions;
 
+    /// @notice Counts one call. Only an agent may call it.
     function agentAction() external onlyAgent {
         ++agentActions;
     }
