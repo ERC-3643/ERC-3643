@@ -1,0 +1,44 @@
+[profile.default]
+src = "contracts"
+out = "out"
+test = "test"
+libs = ["dependencies"]
+
+# Same compiler settings as the Hardhat build the v4 contracts were audited and released with.
+# solc 0.8.17 targets London by default; it is pinned here so a Foundry upgrade cannot change it.
+solc_version = "0.8.17"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+evm_version = "london"
+
+[profile.default.fuzz]
+runs = 2000
+
+[profile.default.invariant]
+runs = 256
+depth = 64
+fail_on_revert = false
+call_override = false
+
+[profile.default.fmt]
+sort_imports = true
+contract_new_lines = true
+bracket_spacing = true
+# contracts/ keeps the layout it was audited with: reformatting it would be a change to the contracts.
+ignore = ["contracts/**/*.sol"]
+
+[profile.default.lint]
+lint_on_build = true
+ignore = ["test/**/*.sol"]
+# Renaming would change the ABI of the v4 contracts, and plain imports are how contracts/ is written.
+exclude_lints = [ "mixed-case-function", "mixed-case-variable", "pascal-case-struct", "unaliased-plain-import" ]
+
+[soldeer]
+remappings_regenerate = false
+
+[dependencies]
+forge-std = { version = "1.16.2", git = "https://github.com/foundry-rs/forge-std.git", tag = "v1.16.2" }
+"@openzeppelin-contracts" = { version = "4.9.6", git = "https://github.com/OpenZeppelin/openzeppelin-contracts.git", tag = "v4.9.6" }
+"@openzeppelin-contracts-upgradeable" = { version = "4.9.6", git = "https://github.com/OpenZeppelin/openzeppelin-contracts-upgradeable.git", tag = "v4.9.6" }
+onchain-id = { version = "2.2.1", git = "https://github.com/onchain-id/solidity.git", tag = "2.2.1" }

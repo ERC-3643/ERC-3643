@@ -8,27 +8,31 @@
     "test": "test"
   },
   "files": [
-    "artifacts",
     "contracts",
+    "out",
     "index.js",
     "index.d.ts",
-    "!contract/_testContracts",
-    "!artifacts/contracts/_testContracts",
-    "!contract/Migrations.sol",
-    "!artifacts/contracts/Migrations.sol",
-    "!artifacts/build-info"
+    "!out/build-info",
+    "!out/ClaimIssuerTrick.sol",
+    "!out/LegacyIA.sol",
+    "!out/LegacyProxy.sol",
+    "!out/LegacyToken_3_5_2.sol",
+    "!out/MockContract.sol",
+    "!out/OIDImports.sol",
+    "!out/TestERC20.sol"
   ],
   "scripts": {
-    "build": "hardhat compile",
-    "flatten": "node scripts/flatten.js",
-    "coverage": "hardhat coverage",
-    "test": "hardhat test",
-    "lint:ts": "eslint \"test/**/*.ts\"",
-    "lint:ts-fix": "eslint \"test/**/*.ts\" --fix",
-    "lint": "npm run lint:sol",
-    "lint:sol": "solhint \"contracts/**/*.sol\"",
-    "docs": "hardhat dodoc",
-    "prepare": "husky install"
+    "prepare": "husky || true && forge soldeer install",
+    "build": "forge build",
+    "format": "forge fmt --check",
+    "format:fix": "forge fmt",
+    "lint": "forge lint",
+    "test": "forge test --gas-report",
+    "test:core": "forge test --gas-report --no-match-path \"test/{fuzz,invariant}/**/*.sol\"",
+    "coverage": "forge coverage --no-match-coverage \"(^test/|dependencies|_testContracts|compliance/legacy)\"",
+    "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(^test/|dependencies|_testContracts|compliance/legacy)\" --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage && open coverage/report/index.html",
+    "docs": "forge doc --out docgen",
+    "clean": "forge clean"
   },
   "repository": {
     "type": "git",
@@ -41,39 +45,7 @@
   },
   "homepage": "https://github.com/ERC-3643/erc-3643#README",
   "devDependencies": {
-    "@commitlint/cli": "^17.6.1",
-    "@nomicfoundation/hardhat-toolbox": "^2.0.2",
-    "@nomiclabs/hardhat-solhint": "^3.0.1",
-    "@onchain-id/solidity": "^2.0.0",
-    "@openzeppelin/contracts": "^4.8.3",
-    "@openzeppelin/contracts-upgradeable": "^4.8.3",
-    "@openzeppelin/hardhat-upgrades": "^1.28.0",
-    "@primitivefi/hardhat-dodoc": "^0.2.3",
-    "@xyrusworx/hardhat-solidity-json": "^1.0.2",
-    "eslint": "^8.39.0",
-    "eslint-config-airbnb-base": "^15.0.0",
-    "eslint-config-prettier": "^8.8.0",
-    "eslint-plugin-chai-friendly": "^0.7.2",
-    "eslint-plugin-import": "^2.27.5",
-    "eslint-plugin-prettier": "^4.2.1",
-    "eslint-plugin-security": "^1.7.1",
-    "hardhat": "^2.14.0",
-    "husky": "^8.0.3",
-    "lint-staged": "^13.2.2",
-    "prettier": "^2.8.8",
-    "prettier-plugin-solidity": "^1.1.3",
-    "solhint": "^3.4.1",
-    "solhint-plugin-prettier": "^0.0.5",
-    "glob": "^10.2.6",
-    "fs-extra": "^11.1.1",
-    "@typescript-eslint/parser": "^6.7.4",
-    "@typescript-eslint/eslint-plugin": "^6.7.4",
-    "eslint-import-resolver-typescript": "^3.6.1",
-    "eth-gas-reporter": "^0.2.27"
-  },
-  "lint-staged": {
-    "*.js": [
-      "eslint"
-    ]
+    "@commitlint/cli": "^19.5.0",
+    "husky": "^9.1.6"
   }
 }

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  HUSKY: 0
+
+jobs:
+  check:
+    strategy:
+      fail-fast: true
+
+    name: Foundry project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: Install dependencies
+        run: forge soldeer install
+
+      - name: Show Forge version
+        run: forge --version
+
+      - name: Run Linter
+        run: forge fmt --check
+        id: lint
+
+      # Fails if any contract under contracts/ exceeds EIP-170 (runtime) or EIP-3860 (initcode).
+      - name: Run build
+        run: forge build --sizes contracts
+        id: build
+
+      - name: Run tests
+        run: forge test
+        id: test
+
+      # Same scope as the Hardhat coverage it replaces: the legacy compliance and the test contracts are left out.
+      - name: Run coverage
+        run: forge coverage --no-match-coverage "(^test/|dependencies|_testContracts|compliance/legacy)"
+        id: coverage

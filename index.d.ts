@@ -1,11 +1,11 @@
 type ContractJSON = {
-  _format: string;
   contractName: string;
-  sourcename: string;
+  sourceName: string;
   abi: any[];
   bytecode: string;
   deployedBytecode: string;
   linkReferences: any;
+  deployedLinkReferences: any;
 };
 
 export namespace contracts {

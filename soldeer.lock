@@ -1,0 +1,23 @@
+[[dependencies]]
+name = "@openzeppelin-contracts"
+version = "4.9.6"
+git = "https://github.com/OpenZeppelin/openzeppelin-contracts.git"
+rev = "dc44c9f1a4c3b10af99492eed84f83ed244203f6"
+
+[[dependencies]]
+name = "@openzeppelin-contracts-upgradeable"
+version = "4.9.6"
+git = "https://github.com/OpenZeppelin/openzeppelin-contracts-upgradeable.git"
+rev = "2d081f24cac1a867f6f73d512f2022e1fa987854"
+
+[[dependencies]]
+name = "forge-std"
+version = "1.16.2"
+git = "https://github.com/foundry-rs/forge-std.git"
+rev = "bf647bd6046f2f7da30d0c2bf435e5c76a780c1b"
+
+[[dependencies]]
+name = "onchain-id"
+version = "2.2.1"
+git = "https://github.com/onchain-id/solidity.git"
+rev = "a483cda6821e3883497972d36d0c4c1e1693e483"

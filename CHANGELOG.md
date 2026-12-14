@@ -1,6 +1,23 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **Tooling**: the repository builds, tests and publishes with Foundry instead of Hardhat. Dependencies are installed
+  with Soldeer (OpenZeppelin Contracts 4.9.6, ONCHAINID 2.2.1, forge-std), the Hardhat test suite is rewritten as
+  Solidity tests in `test/unit` and `test/integration`, and CI, the gas report and the npm release run with forge.
+- **Tests**: fuzz properties in `test/fuzz` and stateful invariant campaigns in `test/invariant` cover the token
+  arithmetic and transfer gates, wallet recovery, authorization of every restricted entry point, gateway fees, the
+  factory, the registries and the compliance module set. The unit and integration tests cover every branch and every
+  function of the contracts in scope.
+  The contracts are unchanged: built with the same compiler settings, their bytecode and ABIs match the Hardhat build
+  once the metadata hash is set aside.
+- **npm package**: ships the Foundry artifacts in `out/` instead of `artifacts/`. `index.js` exports the same
+  contracts with the same fields (`abi`, `bytecode`, `deployedBytecode`, `linkReferences`), without the
+  Hardhat-specific `_format`.
+
 ## [4.1.6]
 
 ### Added

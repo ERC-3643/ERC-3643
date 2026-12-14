@@ -1,20 +1,17 @@
-node_modules/
-
-# Artifacts
-build/
-bin/
-coverage/
-coverage.json
-typechain-types/
-artifacts/
+# Foundry
+dependencies/
+out/
 cache/
+coverage/
+lcov.info
+gas-report.txt
 docgen/
-flat/
+
+.env
+node_modules/
 
 # IDEs
 .idea/
 .vscode/
 
-# NPM
-gas-report
-/bin/
+.DS_Store

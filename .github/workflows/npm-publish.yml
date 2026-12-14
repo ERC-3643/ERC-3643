@@ -1,0 +1,43 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HUSKY: 0
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: forge soldeer install
+
+      # Only contracts/ and what it imports: index.js reads these artifacts from out/.
+      - name: Build contracts
+        run: forge build contracts
+
+      - name: Set version from release tag
+        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version --ignore-scripts
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+
+      - name: Publish to npm
+        run: npm publish --ignore-scripts --access public --tag ${{ github.event.release.prerelease && 'beta' || 'latest' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
